@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#6C5CE7"/>
+      <stop offset="1" stop-color="#00CEC9"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <g transform="rotate(-8 256 256)">
+    <rect x="88" y="148" width="336" height="216" rx="28" fill="#FFFFFF"/>
+    <g fill="#2F3640">
+      <rect x="124" y="192" width="10" height="128" rx="4"/>
+      <rect x="142" y="192" width="6" height="128" rx="3"/>
+      <rect x="156" y="192" width="14" height="128" rx="4"/>
+      <rect x="178" y="192" width="6" height="128" rx="3"/>
+      <rect x="192" y="192" width="10" height="128" rx="4"/>
+      <rect x="210" y="192" width="6" height="128" rx="3"/>
+      <rect x="224" y="192" width="18" height="128" rx="4"/>
+      <rect x="250" y="192" width="6" height="128" rx="3"/>
+      <rect x="264" y="192" width="12" height="128" rx="4"/>
+      <rect x="284" y="192" width="8" height="128" rx="3"/>
+    </g>
+    <path fill="#F6B93B" d="M362,224 L370.8,247.9 L396.2,248.9 L376.3,264.6 L383.2,289.1 L362,275 L340.8,289.1 L347.7,264.6 L327.8,248.9 L353.2,247.9 Z"/>
+  </g>
+</svg>

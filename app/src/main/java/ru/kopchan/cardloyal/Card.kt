@@ -1,0 +1,60 @@
+package ru.kopchan.cardloyal
+
+import java.util.UUID
+
+/**
+ * Карта лояльности: код (штрих-/QR), имя, выбранный цвет и счётчик использований.
+ */
+data class LoyaltyCard(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val code: String,
+    /** Формат кода в терминах ML Kit, например QR_CODE или CODE_128. */
+    val format: String,
+    /** ARGB-цвет карточки, например 0xFF1E88E5. */
+    val colorArgb: Long,
+    val usageCount: Int = 0,
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+/** Палитра цветов для выбора при добавлении карты. */
+val CardPalette = listOf(
+    0xFFE53935.toInt(), // красный
+    0xFFD81B60.toInt(), // малиновый
+    0xFF8E24AA.toInt(), // фиолетовый
+    0xFF5E35B1.toInt(), // глубокий фиолетовый
+    0xFF3949AB.toInt(), // индиго
+    0xFF1E88E5.toInt(), // синий
+    0xFF00ACC1.toInt(), // бирюзовый
+    0xFF00897B.toInt(), // морской
+    0xFF43A047.toInt(), // зелёный
+    0xFF7CB342.toInt(), // лаймовый
+    0xFFF4511E.toInt(), // оранжевый
+    0xFF6D4C41.toInt(), // коричневый
+    0xFF546E7A.toInt(), // серый синий
+    0xFFFDD835.toInt(), // жёлтый
+    0xFFFFB300.toInt(), // янтарный
+    0xFF212121.toInt(), // графит
+)
+
+/** Светлый текст на тёмном фоне и тёмный — на светлом. */
+fun textColorFor(colorArgb: Long): Int = textColorFor(colorArgb.toInt())
+
+fun textColorFor(colorArgb: Int): Int {
+    val r = (colorArgb shr 16) and 0xFF
+    val g = (colorArgb shr 8) and 0xFF
+    val b = colorArgb and 0xFF
+    val luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
+    return if (luminance > 0.6) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
+}
+
+/** Склонение: plural(5, "раз", "раза", "раз") → "раз". */
+fun pluralRu(n: Int, one: String, few: String, many: String): String {
+    val mod10 = n % 10
+    val mod100 = n % 100
+    return when {
+        mod10 == 1 && mod100 != 11 -> one
+        mod10 in 2..4 && mod100 !in 12..14 -> few
+        else -> many
+    }
+}
