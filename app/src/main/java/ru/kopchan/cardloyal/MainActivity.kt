@@ -146,11 +146,17 @@ private fun App(lifecycleOwner: LifecycleOwner) {
                 val index = cards.indexOfFirst { it.id == card.id }
                 if (index >= 0) {
                     val current = cards[index]
-                    if (current.usageCount > 0) {
-                        cards[index] = current.copy(usageCount = current.usageCount - 1)
+                    val updated = if (current.usageCount > 0) {
+                        current.copy(usageCount = current.usageCount - 1)
+                    } else {
+                        current
                     }
+                    cards[index] = updated
+                    // persistAndResort() пересортировывает список — карта может
+                    // переехать на другой индекс, поэтому открываем сам объект,
+                    // а не cards[index] (иначе редактируется другая карта)
                     persistAndResort()
-                    editTarget = cards[index]
+                    editTarget = updated
                 }
                 showCard = null
             },
