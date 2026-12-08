@@ -60,10 +60,12 @@ import androidx.compose.ui.unit.dp
  * название + выбор цвета + выбор групп. Если карта с таким кодом уже есть —
  * обновляет её название, цвет и группы.
  *
- * Группы: новое название вписывается в поле ввода и создаётся кнопкой «+»,
- * по Enter или при сохранении карты; в dropdown — отметки выбора. Группа,
- * к которой не привязана ни одна карта, при выходе из диалога исчезает
- * (группы всегда выводятся из карт, отдельного хранилища нет).
+ * Группы: новое название вписывается в поле ввода — создаётся кнопкой «+»
+ * или Enter (появляется в dropdown без отметки); при сохранении карты
+ * несохранённая группа создаётся и сразу привязывается к этой карте.
+ * В dropdown — отметки выбора. Группа, к которой не привязана ни одна карта,
+ * при выходе из диалога исчезает (группы всегда выводятся из карт,
+ * отдельного хранилища нет).
  *
  * В режиме редактирования ([isEditing]) заголовок — «Редактирование карты»,
  * а при переданном [onDelete] появляется кнопка удаления карты.
@@ -102,6 +104,17 @@ fun AddCardDialog(
             extraGroups = extraGroups + group
         }
         newGroupName = ""
+    }
+
+    // При сохранении введённая, но не созданная группа создаётся и сразу
+    // привязывается к карте — иначе она исчезла бы при выходе из диалога.
+    fun saveCard() {
+        val pending = newGroupName.trim()
+        if (pending.isNotEmpty() && pending !in selectedGroups) {
+            selectedGroups = selectedGroups + pending
+        }
+        newGroupName = ""
+        onSave(name.trim(), selectedColor, selectedGroups.sorted())
     }
 
     fun toggleGroup(group: String) {
@@ -261,8 +274,7 @@ fun AddCardDialog(
                     }
                     Button(
                         onClick = {
-                            addGroup()
-                            onSave(name.trim(), selectedColor, selectedGroups.sorted())
+                            saveCard()
                         },
                         enabled = name.isNotBlank(),
                     ) {
@@ -272,8 +284,7 @@ fun AddCardDialog(
             } else {
                 Button(
                     onClick = {
-                        addGroup()
-                        onSave(name.trim(), selectedColor, selectedGroups.sorted())
+                        saveCard()
                     },
                     enabled = name.isNotBlank(),
                 ) {
