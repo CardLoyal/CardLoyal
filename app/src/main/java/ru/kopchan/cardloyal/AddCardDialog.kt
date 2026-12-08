@@ -3,6 +3,8 @@ package ru.kopchan.cardloyal
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -138,7 +140,7 @@ fun AddCardDialog(
             Text(
                 when {
                     isEditing -> "Редактирование карты"
-                    existing != null -> "Карта уже есть в списке"
+                    existing != null -> "Карта уже есть"
                     else -> "Новая карта"
                 }
             )
@@ -168,8 +170,8 @@ fun AddCardDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { if (it.length <= 40) name = it },
-                    label = { Text("Название карты") },
-                    placeholder = { Text("Например: Пятёрочка, Апельсин…") },
+                    label = { Text("Название") },
+                    placeholder = { Text("Например: Магнит, Лента") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     keyboardActions = KeyboardActions(
@@ -181,7 +183,14 @@ fun AddCardDialog(
                 // ChipTextField: выбранные группы — чипсы внутри поля (× или
                 // клик по чипсу убирает). Дропдаун показывает только группы,
                 // которых ещё нет среди чипсов, отфильтрованные по вводу.
-                val groupsFieldFocused = groupChipState.isTextFieldFocused
+                // Фокус поля отслеживаем через interactionSource: в версии
+                // библиотеки 0.7.0-alpha05 state.isTextFieldFocused не сбрасывается
+                // при потере фокуса (исправлено только в поздних версиях), поэтому
+                // дропдаун оставался открытым. BasicTextField эмитит
+                // FocusInteraction через наш interactionSource — по нему и вешаем
+                // раскрытие: потеря фокуса закрывает меню.
+                val groupInteractionSource = remember { MutableInteractionSource() }
+                val groupsFieldFocused by groupInteractionSource.collectIsFocusedAsState()
                 val query = newGroupName.trim()
                 val exactMatch = groupOptions.firstOrNull {
                     it.equals(query, ignoreCase = true)
@@ -189,7 +198,7 @@ fun AddCardDialog(
                 val queryIsNew = query.isNotEmpty() && exactMatch == null
                 val suggestions = groupOptions.filter { group ->
                     group !in selectedGroups &&
-                        (query.isEmpty() || group.contains(query, ignoreCase = true))
+                            (query.isEmpty() || group.contains(query, ignoreCase = true))
                 }
                 ExposedDropdownMenuBox(
                     // Раскрытие управляется фокусом поля
@@ -203,10 +212,11 @@ fun AddCardDialog(
                         onValueChange = { if (it.length <= 30) newGroupName = it },
                         onSubmit = { submitQuery() },
                         label = { Text("Группы") },
-                        placeholder = { Text("Например: Семья, Магазины…") },
+                        placeholder = { Text("Например: Продукты, Авто") },
                         readOnlyChips = true,
                         onChipClick = { chip -> groupChipState.removeChip(chip) },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        interactionSource = groupInteractionSource,
                         modifier = Modifier
                             .fillMaxWidth()
                             // Якорь меню — само поле (редактируемый якорь,
