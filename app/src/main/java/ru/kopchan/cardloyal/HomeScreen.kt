@@ -1,5 +1,6 @@
 package ru.kopchan.cardloyal
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -7,15 +8,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -32,11 +37,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,6 +56,11 @@ import androidx.compose.ui.unit.sp
  * Главный экран: сетка карт в два столбца, отсортированных
  * по убыванию использования. Тап — показать код и засчитать использование,
  * долгое нажатие — удалить карту.
+ *
+ * Заголовок уезжает вместе со списком, только когда список прокручиваем
+ * (на коротком списке он остаётся на месте); список рисуется под статус-баром
+ * и под панелью системной навигации, сверху — градиент от цвета фона,
+ * чтобы элементы статус-бара не сливались с карточками.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -56,49 +70,87 @@ fun HomeScreen(
     onUseCard: (LoyaltyCard) -> Unit,
     onDeleteRequest: (LoyaltyCard) -> Unit,
 ) {
-    Scaffold(
-        topBar = {
-            CenterAlignedTopAppBar(
-                title = { Text("Карты лояльности") },
-            )
-        },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = onScanClick,
-                icon = { Icon(Icons.Filled.QrCodeScanner, contentDescription = null) },
-                text = { Text("Сканировать") },
-            )
-        },
-    ) { innerPadding ->
-        if (cards.isEmpty()) {
-            EmptyState(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .padding(24.dp),
-                onScanClick = onScanClick,
-            )
-        } else {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                contentPadding = PaddingValues(
-                    start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp,
-                ),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-            ) {
-                items(cards, key = { it.id }) { card ->
-                    CardItem(
-                        card = card,
-                        onClick = { onUseCard(card) },
-                        onLongClick = { onDeleteRequest(card) },
-                    )
+    val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
+    val gridState = rememberLazyGridState()
+    // Заголовок «уходит» только когда список реально прокручиваем —
+    // на коротком списке он остаётся на месте.
+    val listScrollable = gridState.canScrollForward || gridState.canScrollBackward
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            topBar = {
+                CenterAlignedTopAppBar(
+                    title = { Text("Карты лояльности") },
+                    scrollBehavior = scrollBehavior,
+                )
+            },
+            floatingActionButton = {
+                ExtendedFloatingActionButton(
+                    onClick = onScanClick,
+                    icon = { Icon(Icons.Filled.QrCodeScanner, contentDescription = null) },
+                    text = { Text("Сканировать") },
+                )
+            },
+        ) { innerPadding ->
+            if (cards.isEmpty()) {
+                EmptyState(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .padding(24.dp),
+                    onScanClick = onScanClick,
+                )
+            } else {
+                // Список рисуется на весь экран — под статус-баром и под панелью
+                // навигации; отступы только в contentPadding, поэтому элементы
+                // прокручиваются под системными барами.
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Fixed(2),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        top = innerPadding.calculateTopPadding(),
+                        end = 16.dp,
+                        bottom = innerPadding.calculateBottomPadding(),
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .nestedScroll(
+                            if (listScrollable) {
+                                scrollBehavior.nestedScrollConnection
+                            } else {
+                                EmptyNestedScroll
+                            }
+                        ),
+                ) {
+                    items(cards, key = { it.id }) { card ->
+                        CardItem(
+                            card = card,
+                            onClick = { onUseCard(card) },
+                            onLongClick = { onDeleteRequest(card) },
+                        )
+                    }
                 }
             }
         }
+        // Градиент от цвета системного фона до прозрачного поверх статуса-бара:
+        // когда карточки прокручены под ним, иконки статус-бара остаются читаемыми.
+        val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(statusBarHeight + 24.dp)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            MaterialTheme.colorScheme.background,
+                            MaterialTheme.colorScheme.background.copy(alpha = 0f),
+                        ),
+                    )
+                ),
+        )
     }
 }
 
@@ -189,3 +241,6 @@ private fun EmptyState(modifier: Modifier = Modifier, onScanClick: () -> Unit) {
         }
     }
 }
+
+/** Пустое соединение: когда список не прокручиваем, жесты не уходят заголовку. */
+private object EmptyNestedScroll : NestedScrollConnection
