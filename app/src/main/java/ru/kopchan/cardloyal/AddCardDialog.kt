@@ -12,27 +12,27 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -48,7 +48,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -60,17 +62,17 @@ import androidx.compose.ui.unit.dp
  * название + выбор цвета + выбор групп. Если карта с таким кодом уже есть —
  * обновляет её название, цвет и группы.
  *
- * Группы: новое название вписывается в поле ввода — создаётся кнопкой «+»
- * или Enter (появляется в dropdown без отметки); при сохранении карты
- * несохранённая группа создаётся и сразу привязывается к этой карте.
- * В dropdown — отметки выбора. Группа, к которой не привязана ни одна карта,
- * при выходе из диалога исчезает (группы всегда выводятся из карт,
- * отдельного хранилища нет).
+ * Группы — tag input (одно поле): выбранные группы показаны чипами внутри
+ * поля (× убирает); под полем — список подсказок с галочками, который
+ * фильтруется по мере ввода; Enter или «Создать «…»» добавляет введённое
+ * имя новой группой (если группа с таким именем уже есть — выбирает её).
+ * Группа, к которой не привязана ни одна карта, при выходе из диалога
+ * исчезает (группы всегда выводятся из карт, отдельного хранилища нет).
  *
  * В режиме редактирования ([isEditing]) заголовок — «Редактирование карты»,
  * а при переданном [onDelete] появляется кнопка удаления карты.
  */
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AddCardDialog(
     code: String,
@@ -90,30 +92,35 @@ fun AddCardDialog(
         mutableStateOf(existing?.groups ?: emptyList())
     }
     var newGroupName by rememberSaveable { mutableStateOf("") }
-    // Группы, созданные в этом диалоге, но ещё не привязанные ни к одной карте:
-    // если их не отметили в dropdown, при выходе они просто исчезнут.
+    // Группы, созданные в этом диалоге: привязываются к карте при сохранении;
+    // если чип сняли (×) и ни одна карта не получила эту группу — при выходе
+    // она исчезнет.
     var extraGroups by remember { mutableStateOf(listOf<String>()) }
-    var groupsMenuExpanded by remember { mutableStateOf(false) }
+    var groupsFieldFocused by remember { mutableStateOf(false) }
     val groupOptions = (allGroups + extraGroups).distinct().sorted()
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
-    fun addGroup() {
-        val group = newGroupName.trim()
-        if (group.isNotEmpty() && group !in groupOptions) {
+    // Добавляет введённое в поле имя группой-чипом: если группа с таким
+    // именем (без учёта регистра) уже есть — выбирает её, иначе создаёт новую.
+    fun addGroupFromQuery() {
+        val query = newGroupName.trim()
+        if (query.isEmpty()) return
+        val match = groupOptions.firstOrNull { it.equals(query, ignoreCase = true) }
+        val group = match ?: query
+        if (match == null) {
             extraGroups = extraGroups + group
+        }
+        if (group !in selectedGroups) {
+            selectedGroups = selectedGroups + group
         }
         newGroupName = ""
     }
 
-    // При сохранении введённая, но не созданная группа создаётся и сразу
+    // При сохранении введённая в поле группа (если есть) создаётся и
     // привязывается к карте — иначе она исчезла бы при выходе из диалога.
     fun saveCard() {
-        val pending = newGroupName.trim()
-        if (pending.isNotEmpty() && pending !in selectedGroups) {
-            selectedGroups = selectedGroups + pending
-        }
-        newGroupName = ""
+        addGroupFromQuery()
         onSave(name.trim(), selectedColor, selectedGroups.sorted())
     }
 
@@ -169,67 +176,113 @@ fun AddCardDialog(
                         .focusRequester(focusRequester),
                 )
                 Spacer(Modifier.height(12.dp))
-                // Новую группу можно создать кнопкой «+», по Enter или при сохранении
-                OutlinedTextField(
-                    value = newGroupName,
-                    onValueChange = { if (it.length <= 30) newGroupName = it },
-                    label = { Text("Новая группа") },
-                    placeholder = { Text("Например: Семья, Магазины…") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { addGroup() }),
-                    trailingIcon = {
-                        IconButton(
-                            onClick = { addGroup() },
-                            enabled = newGroupName.isNotBlank(),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Add,
-                                contentDescription = "Создать группу",
-                            )
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
+                // Tag input: выбранные группы — чипы внутри поля, ввод
+                // фильтрует список подсказок; Enter или «Создать «…»» добавляет группу
+                Text(
+                    text = "Группы",
+                    style = MaterialTheme.typography.labelLarge,
                 )
-                Spacer(Modifier.height(12.dp))
-                ExposedDropdownMenuBox(
-                    expanded = groupsMenuExpanded,
-                    onExpandedChange = { groupsMenuExpanded = it },
+                Spacer(Modifier.height(8.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .border(
+                            width = 1.dp,
+                            color = if (groupsFieldFocused) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.outline
+                            },
+                            shape = MaterialTheme.shapes.extraSmall,
+                        )
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
                 ) {
-                    OutlinedTextField(
-                        value = selectedGroups.sorted().joinToString(", "),
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Группы") },
-                        placeholder = { Text("Не выбрано") },
-                        trailingIcon = {
-                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = groupsMenuExpanded)
-                        },
-                        colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .menuAnchor(MenuAnchorType.PrimaryNotEditable),
-                    )
-                    ExposedDropdownMenu(
-                        expanded = groupsMenuExpanded,
-                        onDismissRequest = { groupsMenuExpanded = false },
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        if (groupOptions.isEmpty()) {
-                            DropdownMenuItem(
-                                text = { Text("Групп пока нет") },
-                                onClick = { groupsMenuExpanded = false },
-                            )
-                        }
-                        groupOptions.forEach { group ->
-                            DropdownMenuItem(
-                                leadingIcon = {
-                                    Checkbox(
-                                        checked = group in selectedGroups,
-                                        onCheckedChange = { toggleGroup(group) },
+                        selectedGroups.sorted().forEach { group ->
+                            InputChip(
+                                selected = true,
+                                onClick = { toggleGroup(group) },
+                                label = { Text(group) },
+                                trailingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = "Убрать группу $group",
                                     )
                                 },
-                                text = { Text(group) },
+                            )
+                        }
+                        BasicTextField(
+                            value = newGroupName,
+                            onValueChange = { if (it.length <= 30) newGroupName = it },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyLarge,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { addGroupFromQuery() }),
+                            modifier = Modifier
+                                .widthIn(min = 120.dp)
+                                .onFocusChanged { focusState ->
+                                    groupsFieldFocused = focusState.isFocused
+                                },
+                            decorationBox = { innerTextField ->
+                                Box(contentAlignment = Alignment.CenterStart) {
+                                    if (newGroupName.isEmpty() && selectedGroups.isEmpty()) {
+                                        Text(
+                                            text = "Например: Семья, Магазины…",
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    innerTextField()
+                                }
+                            },
+                        )
+                    }
+                }
+                // Инлайн-«дропдаун»: список подсказок под полем. Не popup-окно,
+                // поэтому поле не теряет фокус и фильтрация идёт живьём по мере ввода.
+                if (groupsFieldFocused) {
+                    val query = newGroupName.trim()
+                    val queryIsNew = query.isNotEmpty() &&
+                        groupOptions.none { it.equals(query, ignoreCase = true) }
+                    val suggestions = groupOptions.filter {
+                        query.isEmpty() || it.contains(query, ignoreCase = true)
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp)
+                            .heightIn(max = 240.dp)
+                            .border(
+                                width = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant,
+                                shape = MaterialTheme.shapes.extraSmall,
+                            )
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        if (queryIsNew) {
+                            GroupSuggestionRow(
+                                text = "Создать «$query»",
+                                icon = Icons.Filled.Add,
+                                onClick = { addGroupFromQuery() },
+                            )
+                        }
+                        suggestions.forEach { group ->
+                            GroupSuggestionRow(
+                                text = group,
+                                icon = if (group in selectedGroups) Icons.Filled.Check else null,
                                 onClick = { toggleGroup(group) },
+                            )
+                        }
+                        if (suggestions.isEmpty() && !queryIsNew) {
+                            Text(
+                                text = "Групп пока нет",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             )
                         }
                     }
@@ -329,6 +382,36 @@ private fun ColorDot(color: Int, selected: Boolean, onClick: () -> Unit) {
                 color = Color(textColorFor(color).toLong()),
             )
         }
+    }
+}
+
+/** Строка списка подсказок групп: иконка (✓ выбрана / + создать) + название. */
+@Composable
+private fun GroupSuggestionRow(
+    text: String,
+    icon: ImageVector?,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyLarge,
+        )
     }
 }
 
