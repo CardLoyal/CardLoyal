@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -46,16 +47,19 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 
 /**
  * Главный экран: сетка карт в два столбца, отсортированных
  * по убыванию использования. Тап — показать код и засчитать использование,
- * долгое нажатие — удалить карту.
+ * долгое нажатие — сразу открыть редактирование карты.
  *
  * Заголовок уезжает вместе со списком, только когда список прокручиваем
  * (на коротком списке он остаётся на месте); список рисуется под статус-баром
@@ -68,20 +72,38 @@ fun HomeScreen(
     cards: SnapshotStateList<LoyaltyCard>,
     onScanClick: () -> Unit,
     onUseCard: (LoyaltyCard) -> Unit,
-    onDeleteRequest: (LoyaltyCard) -> Unit,
+    onEditRequest: (LoyaltyCard) -> Unit,
 ) {
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
     val gridState = rememberLazyGridState()
     // Заголовок «уходит» только когда список реально прокручиваем —
     // на коротком списке он остаётся на месте.
     val listScrollable = gridState.canScrollForward || gridState.canScrollBackward
+    val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val statusBarPx = with(LocalDensity.current) { statusBarHeight.toPx() }
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             topBar = {
-                CenterAlignedTopAppBar(
-                    title = { Text("Карты лояльности") },
-                    scrollBehavior = scrollBehavior,
-                )
+                // TopAppBar при сворачивании уезжает только на свою высоту (64dp)
+                // и оставляет в зоне статус-бара полосу цветом контейнера. Досдвигаем
+                // его на высоту статус-бара, чтобы фон уезжал вместе с заголовком.
+                Box(
+                    modifier = Modifier.offset {
+                        IntOffset(
+                            x = 0,
+                            y = -(statusBarPx * scrollBehavior.state.collapsedFraction).roundToInt(),
+                        )
+                    }
+                ) {
+                    CenterAlignedTopAppBar(
+                        title = { Text("Карты лояльности") },
+                        scrollBehavior = scrollBehavior,
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.background,
+                            scrolledContainerColor = MaterialTheme.colorScheme.background,
+                        ),
+                    )
+                }
             },
             floatingActionButton = {
                 ExtendedFloatingActionButton(
@@ -128,24 +150,24 @@ fun HomeScreen(
                         CardItem(
                             card = card,
                             onClick = { onUseCard(card) },
-                            onLongClick = { onDeleteRequest(card) },
+                            onLongClick = { onEditRequest(card) },
                         )
                     }
                 }
             }
         }
-        // Градиент от цвета системного фона до прозрачного поверх статуса-бара:
-        // когда карточки прокручены под ним, иконки статус-бара остаются читаемыми.
-        val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        // Градиент от полупрозрачного цвета фона до полностью прозрачного поверх
+        // статуса-бара: карточки заметно просвечивают под иконками, но не сливаются
+        // с ними, а плавный переход читается как градиент, а не как полоса.
         Box(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .height(statusBarHeight + 24.dp)
+                .height(statusBarHeight + 40.dp)
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            MaterialTheme.colorScheme.background,
+                            MaterialTheme.colorScheme.background.copy(alpha = 0.5f),
                             MaterialTheme.colorScheme.background.copy(alpha = 0f),
                         ),
                     )
