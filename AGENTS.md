@@ -11,6 +11,8 @@
   вызови `android_request_feature { need, suggestedTool }`, затем продолжай обычным путём:
   `android_snippet` → правка кода → `android_build`; поведение проверяй через `android_run`/`android_ui`.
 - Не ищи API в кэше Gradle, не распаковывай AAR/JAR и не запускай `javap`.
+- Вопросы об API и поведении — `android_source_lookup { query }`: исходники ровно той версии, что в BOM.
+  Не тяни `developer.android.com/reference`: там main-ветка (новее релиза) и мегабайты HTML.
 - Не правь исходники MCP-сервера во время задачи: запущенный процесс не подхватит изменения до реконнекта.
 
 ## Проект
