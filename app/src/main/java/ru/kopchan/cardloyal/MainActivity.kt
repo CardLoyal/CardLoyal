@@ -46,6 +46,7 @@ private fun App(lifecycleOwner: LifecycleOwner) {
     // Код и формат freshly отсканированного кода (для диалога добавления)
     var scannedCode by remember { mutableStateOf<Pair<String, String>?>(null) }
     var showCard by remember { mutableStateOf<LoyaltyCard?>(null) }
+    var editTarget by remember { mutableStateOf<LoyaltyCard?>(null) }
     var deleteTarget by remember { mutableStateOf<LoyaltyCard?>(null) }
 
     val cards: SnapshotStateList<LoyaltyCard> = remember {
@@ -116,9 +117,50 @@ private fun App(lifecycleOwner: LifecycleOwner) {
         )
     }
 
-    // Диалог показа кода карты
+    // Диалог показа кода карты; карандаш — переход к редактированию
     showCard?.let { card ->
-        ShowCardDialog(card = card, onDismiss = { showCard = null })
+        ShowCardDialog(
+            card = card,
+            onDismiss = { showCard = null },
+            onEdit = {
+                // Открытие карты ради редактирования — не использование:
+                // отменяем +1, который поставил тап по карточке
+                val index = cards.indexOfFirst { it.id == card.id }
+                if (index >= 0) {
+                    val current = cards[index]
+                    if (current.usageCount > 0) {
+                        cards[index] = current.copy(usageCount = current.usageCount - 1)
+                    }
+                    persistAndResort()
+                    editTarget = cards[index]
+                }
+                showCard = null
+            },
+        )
+    }
+
+    // Диалог редактирования существующей карты (тот же, что и после сканирования)
+    editTarget?.let { card ->
+        AddCardDialog(
+            code = card.code,
+            format = card.format,
+            existing = card,
+            isEditing = true,
+            onDismiss = { editTarget = null },
+            onSave = { name, color ->
+                val index = cards.indexOfFirst { it.id == card.id }
+                if (index >= 0) {
+                    cards[index] = cards[index].copy(name = name, colorArgb = color.toLong())
+                    persistAndResort()
+                }
+                editTarget = null
+            },
+            onDelete = {
+                cards.removeAll { it.id == card.id }
+                persistAndResort()
+                editTarget = null
+            },
+        )
     }
 
     // Подтверждение удаления

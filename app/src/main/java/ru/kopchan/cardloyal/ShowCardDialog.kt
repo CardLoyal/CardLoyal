@@ -8,12 +8,17 @@ import android.view.WindowManager
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,7 +40,11 @@ import androidx.compose.ui.unit.dp
  * чтобы код гарантированно считался.
  */
 @Composable
-fun ShowCardDialog(card: LoyaltyCard, onDismiss: () -> Unit) {
+fun ShowCardDialog(
+    card: LoyaltyCard,
+    onDismiss: () -> Unit,
+    onEdit: () -> Unit,
+) {
     val context = LocalContext.current
     val background = Color(card.colorArgb)
     val foreground = Color(textColorFor(card.colorArgb).toLong())
@@ -112,8 +121,22 @@ fun ShowCardDialog(card: LoyaltyCard, onDismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Готово", color = foreground)
+            // Карандаш — у левого края, «Готово» — у правого, на одном уровне
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onEdit) {
+                    Icon(
+                        imageVector = Icons.Filled.Edit,
+                        contentDescription = "Редактировать карту",
+                        tint = foreground,
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onDismiss) {
+                    Text("Готово", color = foreground)
+                }
             }
         },
     )

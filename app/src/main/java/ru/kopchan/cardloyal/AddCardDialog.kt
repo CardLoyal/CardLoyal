@@ -8,14 +8,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -42,6 +47,9 @@ import androidx.compose.ui.unit.dp
  * Диалог добавления новой карты после сканирования:
  * название + выбор цвета. Если карта с таким кодом уже есть —
  * обновляет её название и цвет.
+ *
+ * В режиме редактирования ([isEditing]) заголовок — «Редактирование карты»,
+ * а при переданном [onDelete] появляется кнопка удаления карты.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -51,6 +59,8 @@ fun AddCardDialog(
     existing: LoyaltyCard?,
     onDismiss: () -> Unit,
     onSave: (name: String, colorArgb: Int) -> Unit,
+    isEditing: Boolean = false,
+    onDelete: (() -> Unit)? = null,
 ) {
     var name by rememberSaveable { mutableStateOf(existing?.name ?: "") }
     var selectedColor by rememberSaveable {
@@ -62,11 +72,17 @@ fun AddCardDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text(if (existing != null) "Карта уже есть в списке" else "Новая карта")
+            Text(
+                when {
+                    isEditing -> "Редактирование карты"
+                    existing != null -> "Карта уже есть в списке"
+                    else -> "Новая карта"
+                }
+            )
         },
         text = {
             Column {
-                if (existing != null) {
+                if (existing != null && !isEditing) {
                     Text(
                         text = "Скорее всего, это та же карта. Можно обновить её название и цвет.",
                         style = MaterialTheme.typography.bodyMedium,
@@ -117,17 +133,47 @@ fun AddCardDialog(
             }
         },
         confirmButton = {
-            Button(
-                onClick = { onSave(name.trim(), selectedColor) },
-                enabled = name.isNotBlank(),
-            ) {
-                Text(if (existing != null) "Обновить" else "Сохранить")
+            if (onDelete != null) {
+                // Мусорка — у левого края, действия — у правого, на одном уровне
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onDelete) {
+                        Icon(
+                            imageVector = Icons.Filled.Delete,
+                            contentDescription = "Удалить карту",
+                            tint = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = onDismiss) {
+                        Text("Отмена")
+                    }
+                    Button(
+                        onClick = { onSave(name.trim(), selectedColor) },
+                        enabled = name.isNotBlank(),
+                    ) {
+                        Text("Сохранить")
+                    }
+                }
+            } else {
+                Button(
+                    onClick = { onSave(name.trim(), selectedColor) },
+                    enabled = name.isNotBlank(),
+                ) {
+                    Text(if (existing != null && !isEditing) "Обновить" else "Сохранить")
+                }
             }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Отмена")
+        dismissButton = if (onDelete == null) {
+            {
+                TextButton(onClick = onDismiss) {
+                    Text("Отмена")
+                }
             }
+        } else {
+            null
         },
     )
 }
