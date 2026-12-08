@@ -3,7 +3,8 @@ package ru.kopchan.cardloyal
 import java.util.UUID
 
 /**
- * Карта лояльности: код (штрих-/QR), имя, выбранный цвет и счётчик использований.
+ * Карта лояльности: код (штрих-/QR), имя, выбранный цвет, счётчик использований
+ * и список групп (категорий), к которым относится карта.
  */
 data class LoyaltyCard(
     val id: String = UUID.randomUUID().toString(),
@@ -14,8 +15,14 @@ data class LoyaltyCard(
     /** ARGB-цвет карточки, например 0xFF1E88E5. */
     val colorArgb: Long,
     val usageCount: Int = 0,
+    /** Группы (категории), к которым относится карта. */
+    val groups: List<String> = emptyList(),
     val createdAt: Long = System.currentTimeMillis(),
 )
+
+/** Все группы всех карт, отсортированные по алфавиту. */
+fun groupsOf(cards: List<LoyaltyCard>): List<String> =
+    cards.flatMap { it.groups }.distinct().sorted()
 
 /** Палитра цветов для выбора при добавлении карты. */
 val CardPalette = listOf(

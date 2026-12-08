@@ -2,6 +2,7 @@ package ru.kopchan.cardloyal
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,10 +19,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -37,9 +40,14 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,7 +55,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,15 +69,19 @@ import kotlin.math.roundToInt
  * по убыванию использования. Тап — показать код и засчитать использование,
  * долгое нажатие — сразу открыть редактирование карты.
  *
- * Заголовок уезжает вместе со списком, только когда список прокручиваем
- * (на коротком списке он остаётся на месте); список рисуется под статус-баром
- * и под панелью системной навигации, сверху — градиент от цвета фона,
- * чтобы элементы статус-бара не сливались с карточками.
+ * В шапке — заголовок и горизонтальный список групп-капсул с количеством
+ * карт («Все N» + каждая группа). Шапка целиком (заголовок и строка групп)
+ * уезжает при прокрутке как единое целое, только когда список реально
+ * прокручиваем (на коротком списке остаётся на месте); список рисуется
+ * под статус-баром и под панелью системной навигации, сверху — градиент
+ * от цвета фона, чтобы элементы статус-бара не сливались с карточками.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     cards: SnapshotStateList<LoyaltyCard>,
+    selectedGroup: String?,
+    onGroupSelected: (String?) -> Unit,
     onScanClick: () -> Unit,
     onUseCard: (LoyaltyCard) -> Unit,
     onEditRequest: (LoyaltyCard) -> Unit,
@@ -80,29 +92,67 @@ fun HomeScreen(
     // на коротком списке он остаётся на месте.
     val listScrollable = gridState.canScrollForward || gridState.canScrollBackward
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val statusBarPx = with(LocalDensity.current) { statusBarHeight.toPx() }
+    // Высота всей шапки (заголовок + строка групп): уезжает как единое целое.
+    var headerHeightPx by remember { mutableFloatStateOf(0f) }
+    val groups = groupsOf(cards)
+    val visibleCards = if (selectedGroup == null) {
+        cards
+    } else {
+        cards.filter { selectedGroup in it.groups }
+    }
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             topBar = {
-                // TopAppBar при сворачивании уезжает только на свою высоту (64dp)
-                // и оставляет в зоне статус-бара полосу цветом контейнера. Досдвигаем
-                // его на высоту статус-бара, чтобы фон уезжал вместе с заголовком.
-                Box(
-                    modifier = Modifier.offset {
-                        IntOffset(
-                            x = 0,
-                            y = -(statusBarPx * scrollBehavior.state.collapsedFraction).roundToInt(),
-                        )
-                    }
+                // Шапка — один блок: заголовок и капсулы групп. Вся шапка сдвигается
+                // на свою высоту при сворачивании, поэтому полоса в зоне статус-бара
+                // не остаётся, а строка групп уезжает вместе с заголовком.
+                Column(
+                    modifier = Modifier
+                        .onGloballyPositioned { coords ->
+                            headerHeightPx = coords.size.height.toFloat()
+                            // Предел смещения задаёт вся шапка, а не отдельный TopAppBar
+                            scrollBehavior.state.heightOffsetLimit = -headerHeightPx
+                        }
+                        .offset {
+                            IntOffset(
+                                x = 0,
+                                y = -(headerHeightPx * scrollBehavior.state.collapsedFraction)
+                                    .roundToInt(),
+                            )
+                        },
                 ) {
                     CenterAlignedTopAppBar(
                         title = { Text("Карты лояльности") },
-                        scrollBehavior = scrollBehavior,
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = MaterialTheme.colorScheme.background,
                             scrolledContainerColor = MaterialTheme.colorScheme.background,
                         ),
                     )
+                    if (cards.isNotEmpty()) {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            item {
+                                GroupCapsule(
+                                    label = "Все",
+                                    count = cards.size,
+                                    selected = selectedGroup == null,
+                                    onClick = { onGroupSelected(null) },
+                                )
+                            }
+                            groups.forEach { group ->
+                                item {
+                                    GroupCapsule(
+                                        label = group,
+                                        count = cards.count { group in it.groups },
+                                        selected = selectedGroup == group,
+                                        onClick = { onGroupSelected(group) },
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             },
             floatingActionButton = {
@@ -146,7 +196,7 @@ fun HomeScreen(
                             }
                         ),
                 ) {
-                    items(cards, key = { it.id }) { card ->
+                    items(visibleCards, key = { it.id }) { card ->
                         CardItem(
                             card = card,
                             onClick = { onUseCard(card) },
@@ -173,6 +223,48 @@ fun HomeScreen(
                     )
                 ),
         )
+    }
+}
+
+/** Капсула группы в шапке: название + количество карт. */
+@Composable
+private fun GroupCapsule(
+    label: String,
+    count: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(percent = 50),
+        color = if (selected) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHighest
+        },
+        contentColor = if (selected) {
+            MaterialTheme.colorScheme.onSecondaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = count.toString(),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
     }
 }
 
@@ -213,9 +305,33 @@ private fun CardItem(
                     color = foreground,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 15.sp,
-                    maxLines = 3,
+                    maxLines = if (card.groups.isEmpty()) 3 else 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+            // Группы карты — капсулы: фон капсулы = цвет текста карточки
+            if (card.groups.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    card.groups.forEach { group ->
+                        Box(
+                            modifier = Modifier
+                                .background(foreground, RoundedCornerShape(percent = 50))
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = group,
+                                color = background,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
             }
             Text(
                 text = if (card.usageCount == 0) {

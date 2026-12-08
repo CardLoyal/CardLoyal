@@ -14,14 +14,25 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -39,26 +50,33 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /**
  * Диалог добавления новой карты после сканирования:
- * название + выбор цвета. Если карта с таким кодом уже есть —
- * обновляет её название и цвет.
+ * название + выбор цвета + выбор групп. Если карта с таким кодом уже есть —
+ * обновляет её название, цвет и группы.
+ *
+ * Группы: новое название вписывается в поле ввода и создаётся кнопкой «+»,
+ * по Enter или при сохранении карты; в dropdown — отметки выбора. Группа,
+ * к которой не привязана ни одна карта, при выходе из диалога исчезает
+ * (группы всегда выводятся из карт, отдельного хранилища нет).
  *
  * В режиме редактирования ([isEditing]) заголовок — «Редактирование карты»,
  * а при переданном [onDelete] появляется кнопка удаления карты.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun AddCardDialog(
     code: String,
     format: String,
     existing: LoyaltyCard?,
+    allGroups: List<String>,
     onDismiss: () -> Unit,
-    onSave: (name: String, colorArgb: Int) -> Unit,
+    onSave: (name: String, colorArgb: Int, groups: List<String>) -> Unit,
     isEditing: Boolean = false,
     onDelete: (() -> Unit)? = null,
 ) {
@@ -66,8 +84,33 @@ fun AddCardDialog(
     var selectedColor by rememberSaveable {
         mutableStateOf(existing?.colorArgb?.toInt() ?: CardPalette.random())
     }
+    var selectedGroups by rememberSaveable {
+        mutableStateOf(existing?.groups ?: emptyList())
+    }
+    var newGroupName by rememberSaveable { mutableStateOf("") }
+    // Группы, созданные в этом диалоге, но ещё не привязанные ни к одной карте:
+    // если их не отметили в dropdown, при выходе они просто исчезнут.
+    var extraGroups by remember { mutableStateOf(listOf<String>()) }
+    var groupsMenuExpanded by remember { mutableStateOf(false) }
+    val groupOptions = (allGroups + extraGroups).distinct().sorted()
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
+
+    fun addGroup() {
+        val group = newGroupName.trim()
+        if (group.isNotEmpty() && group !in groupOptions) {
+            extraGroups = extraGroups + group
+        }
+        newGroupName = ""
+    }
+
+    fun toggleGroup(group: String) {
+        selectedGroups = if (group in selectedGroups) {
+            selectedGroups - group
+        } else {
+            selectedGroups + group
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -81,7 +124,7 @@ fun AddCardDialog(
             )
         },
         text = {
-            Column {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 if (existing != null && !isEditing) {
                     Text(
                         text = "Скорее всего, это та же карта. Можно обновить её название и цвет.",
@@ -112,6 +155,72 @@ fun AddCardDialog(
                         .fillMaxWidth()
                         .focusRequester(focusRequester),
                 )
+                Spacer(Modifier.height(12.dp))
+                // Новую группу можно создать кнопкой «+», по Enter или при сохранении
+                OutlinedTextField(
+                    value = newGroupName,
+                    onValueChange = { if (it.length <= 30) newGroupName = it },
+                    label = { Text("Новая группа") },
+                    placeholder = { Text("Например: Семья, Магазины…") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { addGroup() }),
+                    trailingIcon = {
+                        IconButton(
+                            onClick = { addGroup() },
+                            enabled = newGroupName.isNotBlank(),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Add,
+                                contentDescription = "Создать группу",
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(12.dp))
+                ExposedDropdownMenuBox(
+                    expanded = groupsMenuExpanded,
+                    onExpandedChange = { groupsMenuExpanded = it },
+                ) {
+                    OutlinedTextField(
+                        value = selectedGroups.sorted().joinToString(", "),
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Группы") },
+                        placeholder = { Text("Не выбрано") },
+                        trailingIcon = {
+                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = groupsMenuExpanded)
+                        },
+                        colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                    )
+                    ExposedDropdownMenu(
+                        expanded = groupsMenuExpanded,
+                        onDismissRequest = { groupsMenuExpanded = false },
+                    ) {
+                        if (groupOptions.isEmpty()) {
+                            DropdownMenuItem(
+                                text = { Text("Групп пока нет") },
+                                onClick = { groupsMenuExpanded = false },
+                            )
+                        }
+                        groupOptions.forEach { group ->
+                            DropdownMenuItem(
+                                leadingIcon = {
+                                    Checkbox(
+                                        checked = group in selectedGroups,
+                                        onCheckedChange = { toggleGroup(group) },
+                                    )
+                                },
+                                text = { Text(group) },
+                                onClick = { toggleGroup(group) },
+                            )
+                        }
+                    }
+                }
                 Spacer(Modifier.height(16.dp))
                 Text(
                     text = "Цвет карточки",
@@ -151,7 +260,10 @@ fun AddCardDialog(
                         Text("Отмена")
                     }
                     Button(
-                        onClick = { onSave(name.trim(), selectedColor) },
+                        onClick = {
+                            addGroup()
+                            onSave(name.trim(), selectedColor, selectedGroups.sorted())
+                        },
                         enabled = name.isNotBlank(),
                     ) {
                         Text("Сохранить")
@@ -159,7 +271,10 @@ fun AddCardDialog(
                 }
             } else {
                 Button(
-                    onClick = { onSave(name.trim(), selectedColor) },
+                    onClick = {
+                        addGroup()
+                        onSave(name.trim(), selectedColor, selectedGroups.sorted())
+                    },
                     enabled = name.isNotBlank(),
                 ) {
                     Text(if (existing != null && !isEditing) "Обновить" else "Сохранить")

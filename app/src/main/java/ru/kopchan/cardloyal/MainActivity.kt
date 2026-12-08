@@ -48,11 +48,22 @@ private fun App(lifecycleOwner: LifecycleOwner) {
     val cards: SnapshotStateList<LoyaltyCard> = remember {
         CardStore.loadSorted().toMutableStateList()
     }
+    // При запуске открывается последняя открытая группа; если её уже нет
+    // (все карты удалены или из группы убрали все отметки) — «Все».
+    var selectedGroup by remember {
+        val saved = CardStore.loadLastGroup()
+        mutableStateOf(saved?.takeIf { group -> cards.any { group in it.groups } })
+    }
 
     fun persistAndResort() {
         val sorted = CardStore.sortCards(cards.toList())
         cards.clear()
         cards.addAll(sorted)
+        // Если выбранная группа исчезла (удалили все её карты) — сброс на «Все»
+        if (selectedGroup != null && cards.none { selectedGroup in it.groups }) {
+            selectedGroup = null
+            CardStore.saveLastGroup(null)
+        }
         CardStore.save(cards)
     }
 
@@ -70,6 +81,11 @@ private fun App(lifecycleOwner: LifecycleOwner) {
     } else {
         HomeScreen(
             cards = cards,
+            selectedGroup = selectedGroup,
+            onGroupSelected = { group ->
+                selectedGroup = group
+                CardStore.saveLastGroup(group)
+            },
             onScanClick = { scanning = true },
             onUseCard = { card ->
                 val index = cards.indexOfFirst { it.id == card.id }
@@ -91,11 +107,16 @@ private fun App(lifecycleOwner: LifecycleOwner) {
             code = code,
             format = format,
             existing = existing,
+            allGroups = groupsOf(cards),
             onDismiss = { scannedCode = null },
-            onSave = { name, color ->
+            onSave = { name, color, groups ->
                 val index = existing?.let { c -> cards.indexOfFirst { it.id == c.id } }
                 if (index != null && index >= 0) {
-                    cards[index] = cards[index].copy(name = name, colorArgb = color.toLong())
+                    cards[index] = cards[index].copy(
+                        name = name,
+                        colorArgb = color.toLong(),
+                        groups = groups,
+                    )
                 } else {
                     cards.add(
                         0,
@@ -104,6 +125,7 @@ private fun App(lifecycleOwner: LifecycleOwner) {
                             code = code,
                             format = format,
                             colorArgb = color.toLong(),
+                            groups = groups,
                         )
                     )
                 }
@@ -141,12 +163,17 @@ private fun App(lifecycleOwner: LifecycleOwner) {
             code = card.code,
             format = card.format,
             existing = card,
+            allGroups = groupsOf(cards),
             isEditing = true,
             onDismiss = { editTarget = null },
-            onSave = { name, color ->
+            onSave = { name, color, groups ->
                 val index = cards.indexOfFirst { it.id == card.id }
                 if (index >= 0) {
-                    cards[index] = cards[index].copy(name = name, colorArgb = color.toLong())
+                    cards[index] = cards[index].copy(
+                        name = name,
+                        colorArgb = color.toLong(),
+                        groups = groups,
+                    )
                     persistAndResort()
                 }
                 editTarget = null
