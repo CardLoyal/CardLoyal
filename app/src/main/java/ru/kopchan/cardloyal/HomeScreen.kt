@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -172,11 +173,13 @@ private fun EmptyState(modifier: Modifier = Modifier, onScanClick: () -> Unit) {
         Text(
             text = "Карт пока нет",
             style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center,
         )
         Text(
             text = "Отсканируйте штрих-код или QR-код карты лояльности, чтобы добавить её в список",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 8.dp, bottom = 24.dp),
         )
         Box(contentAlignment = Alignment.Center) {
