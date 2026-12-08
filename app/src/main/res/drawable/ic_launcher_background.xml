@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Фон адаптивной иконки: квадрат с градиентом.
+     Системная маска лаунчера сама скругляет углы под форму иконки. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="315"
+        android:startColor="#6C5CE7"
+        android:endColor="#00CEC9"
+        android:type="linear" />
+</shape>

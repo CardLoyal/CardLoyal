@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Передний план адаптивной иконки: карта со штрих-кодом и звезда (из logo.svg) -->
+<!-- Передний план адаптивной иконки: элемент лого — карта со штрих-кодом
+     и звезда (из logo.svg). Контент уменьшен (scale 0.87) и удерживается
+     в безопасной зоне 66dp, чтобы его не срезали круглые и скруглённые
+     маски лаунчера. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
@@ -8,24 +11,30 @@
     <group
         android:pivotX="54"
         android:pivotY="54"
-        android:rotation="-8">
-        <!-- Белая карта -->
-        <path
-            android:fillColor="#FFFFFF"
-            android:pathData="M28,34 H80 A5,5 0 0 1 85,39 V69 A5,5 0 0 1 80,74 H28 A5,5 0 0 1 23,69 V39 A5,5 0 0 1 28,34 Z" />
-        <!-- Штрих-код -->
-        <path android:fillColor="#2F3640" android:pathData="M29,41 h2 v26 h-2 z" />
-        <path android:fillColor="#2F3640" android:pathData="M33,41 h1.2 v26 h-1.2 z" />
-        <path android:fillColor="#2F3640" android:pathData="M36,41 h2.8 v26 h-2.8 z" />
-        <path android:fillColor="#2F3640" android:pathData="M41,41 h1.2 v26 h-1.2 z" />
-        <path android:fillColor="#2F3640" android:pathData="M44,41 h2 v26 h-2 z" />
-        <path android:fillColor="#2F3640" android:pathData="M48,41 h1.2 v26 h-1.2 z" />
-        <path android:fillColor="#2F3640" android:pathData="M51,41 h3.6 v26 h-3.6 z" />
-        <path android:fillColor="#2F3640" android:pathData="M56.5,41 h1.2 v26 h-1.2 z" />
-        <path android:fillColor="#2F3640" android:pathData="M59.5,41 h2.4 v26 h-2.4 z" />
-        <!-- Звезда -->
-        <path
-            android:fillColor="#F6B93B"
-            android:pathData="M74,44 L76.5,50.6 L83.5,50.9 L78,55.3 L79.9,62.1 L74,58.2 L68.1,62.1 L70,55.3 L64.5,50.9 L71.5,50.6 Z" />
+        android:scaleX="0.87"
+        android:scaleY="0.87">
+        <group
+            android:pivotX="54"
+            android:pivotY="54"
+            android:rotation="-8">
+            <!-- Белая карта -->
+            <path
+                android:fillColor="#FFFFFF"
+                android:pathData="M28,34 H80 A5,5 0 0 1 85,39 V69 A5,5 0 0 1 80,74 H28 A5,5 0 0 1 23,69 V39 A5,5 0 0 1 28,34 Z" />
+            <!-- Штрих-код -->
+            <path android:fillColor="#2F3640" android:pathData="M29,41 h2 v26 h-2 z" />
+            <path android:fillColor="#2F3640" android:pathData="M33,41 h1.2 v26 h-1.2 z" />
+            <path android:fillColor="#2F3640" android:pathData="M36,41 h2.8 v26 h-2.8 z" />
+            <path android:fillColor="#2F3640" android:pathData="M41,41 h1.2 v26 h-1.2 z" />
+            <path android:fillColor="#2F3640" android:pathData="M44,41 h2 v26 h-2 z" />
+            <path android:fillColor="#2F3640" android:pathData="M48,41 h1.2 v26 h-1.2 z" />
+            <path android:fillColor="#2F3640" android:pathData="M51,41 h3.6 v26 h-3.6 z" />
+            <path android:fillColor="#2F3640" android:pathData="M56.5,41 h1.2 v26 h-1.2 z" />
+            <path android:fillColor="#2F3640" android:pathData="M59.5,41 h2.4 v26 h-2.4 z" />
+            <!-- Звезда -->
+            <path
+                android:fillColor="#F6B93B"
+                android:pathData="M74,44 L76.5,50.6 L83.5,50.9 L78,55.3 L79.9,62.1 L74,58.2 L68.1,62.1 L70,55.3 L64.5,50.9 L71.5,50.6 Z" />
+        </group>
     </group>
 </vector>
