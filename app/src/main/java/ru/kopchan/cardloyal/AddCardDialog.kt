@@ -242,7 +242,13 @@ fun AddCardDialog(
                                         contentDescription = null,
                                     )
                                 },
-                                onClick = { submitQuery() },
+                                onClick = {
+                                    // Как при Enter: сразу добавляем чип новой
+                                    // группы и очищаем ввод (библиотека при Enter
+                                    // делает то же сама, здесь — вручную)
+                                    submitQuery()?.let { groupChipState.addChip(it) }
+                                    newGroupName = ""
+                                },
                             )
                         }
                         suggestions.forEach { group ->
