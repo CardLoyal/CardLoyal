@@ -14,15 +14,15 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,49 +34,37 @@ import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.roundToInt
 
 /**
  * Главный экран: сетка карт в два столбца, отсортированных
  * по убыванию использования. Тап — показать код и засчитать использование,
  * долгое нажатие — сразу открыть редактирование карты.
  *
- * В шапке — заголовок и горизонтальный список групп-капсул с количеством
- * карт («Все N» + каждая группа). Шапка целиком (заголовок и строка групп)
- * уезжает при прокрутке как единое целое, только когда список реально
- * прокручиваем (на коротком списке остаётся на месте); список рисуется
- * под статус-баром и под панелью системной навигации, сверху — градиент
- * от цвета фона, чтобы элементы статус-бара не сливались с карточками.
+ * Шапка — первый элемент скролл-контейнера и прокручивается вместе с картами:
+ * она не закреплена к верху экрана и не сворачивается. Если групп нет,
+ * показывается заголовок «Карты» и сразу за ним общее количество карт мелким
+ * шрифтом (просто число); если группы есть — вместо заголовка безрамочная
+ * горизонтальная прокручиваемая строка капсул-групп («Все N» + каждая группа).
+ * Список рисуется на весь экран, сверху — градиент от цвета фона, чтобы
+ * элементы статус-бара не сливались с карточками.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     cards: SnapshotStateList<LoyaltyCard>,
@@ -86,14 +74,8 @@ fun HomeScreen(
     onUseCard: (LoyaltyCard) -> Unit,
     onEditRequest: (LoyaltyCard) -> Unit,
 ) {
-    val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
     val gridState = rememberLazyGridState()
-    // Заголовок «уходит» только когда список реально прокручиваем —
-    // на коротком списке он остаётся на месте.
-    val listScrollable = gridState.canScrollForward || gridState.canScrollBackward
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    // Высота всей шапки (заголовок + строка групп): уезжает как единое целое.
-    var headerHeightPx by remember { mutableFloatStateOf(0f) }
     val groups = groupsOf(cards)
     val visibleCards = if (selectedGroup == null) {
         cards
@@ -102,59 +84,6 @@ fun HomeScreen(
     }
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
-            topBar = {
-                // Шапка — один блок: заголовок и капсулы групп. Вся шапка сдвигается
-                // на свою высоту при сворачивании, поэтому полоса в зоне статус-бара
-                // не остаётся, а строка групп уезжает вместе с заголовком.
-                Column(
-                    modifier = Modifier
-                        .onGloballyPositioned { coords ->
-                            headerHeightPx = coords.size.height.toFloat()
-                            // Предел смещения задаёт вся шапка, а не отдельный TopAppBar
-                            scrollBehavior.state.heightOffsetLimit = -headerHeightPx
-                        }
-                        .offset {
-                            IntOffset(
-                                x = 0,
-                                y = -(headerHeightPx * scrollBehavior.state.collapsedFraction)
-                                    .roundToInt(),
-                            )
-                        },
-                ) {
-                    CenterAlignedTopAppBar(
-                        title = { Text("Карты лояльности") },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.background,
-                            scrolledContainerColor = MaterialTheme.colorScheme.background,
-                        ),
-                    )
-                    if (cards.isNotEmpty()) {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            item {
-                                GroupCapsule(
-                                    label = "Все",
-                                    count = cards.size,
-                                    selected = selectedGroup == null,
-                                    onClick = { onGroupSelected(null) },
-                                )
-                            }
-                            groups.forEach { group ->
-                                item {
-                                    GroupCapsule(
-                                        label = group,
-                                        count = cards.count { group in it.groups },
-                                        selected = selectedGroup == group,
-                                        onClick = { onGroupSelected(group) },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            },
             floatingActionButton = {
                 ExtendedFloatingActionButton(
                     onClick = onScanClick,
@@ -172,33 +101,86 @@ fun HomeScreen(
                     onScanClick = onScanClick,
                 )
             } else {
-                // Список рисуется на весь экран — под статус-баром и под панелью
-                // навигации; отступы только в contentPadding, поэтому элементы
-                // прокручиваются под системными барами.
+                // Список рисуется на весь экран; шапка — его первый элемент и
+                // прокручивается вместе с картами. Сверху отступ равен высоте
+                // статус-бара (Scaffold учитывает inset сам, когда topBar нет).
+                // Горизонтальные края (16.dp) заданы у каждой карточки отдельно —
+                // у левой колонки start, у правой end, — чтобы строка капсул-групп
+                // в шапке была безрамочной и прокручивалась на всю ширину экрана.
                 LazyVerticalGrid(
                     state = gridState,
                     columns = GridCells.Fixed(2),
                     contentPadding = PaddingValues(
-                        start = 16.dp,
                         top = innerPadding.calculateTopPadding(),
-                        end = 16.dp,
                         bottom = innerPadding.calculateBottomPadding(),
                     ),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .nestedScroll(
-                            if (listScrollable) {
-                                scrollBehavior.nestedScrollConnection
-                            } else {
-                                EmptyNestedScroll
-                            }
-                        ),
+                    modifier = Modifier.fillMaxSize(),
                 ) {
-                    items(visibleCards, key = { it.id }) { card ->
+                    // Шапка — обычный элемент списка на всю ширину: заголовок «Карты»
+                    // с количеством карт мелким шрифтом или строка капсул-групп.
+                    item(key = "header", span = { GridItemSpan(maxLineSpan) }) {
+                        if (groups.isEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 12.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Карты",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.alignByBaseline(),
+                                )
+                                Text(
+                                    text = cards.size.toString(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .padding(start = 8.dp)
+                                        .alignByBaseline(),
+                                )
+                            }
+                        } else {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                item {
+                                    GroupCapsule(
+                                        label = "Все",
+                                        count = cards.size,
+                                        selected = selectedGroup == null,
+                                        onClick = { onGroupSelected(null) },
+                                    )
+                                }
+                                groups.forEach { group ->
+                                    item {
+                                        GroupCapsule(
+                                            label = group,
+                                            count = cards.count { group in it.groups },
+                                            selected = selectedGroup == group,
+                                            onClick = { onGroupSelected(group) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    itemsIndexed(
+                        items = visibleCards,
+                        key = { _, card -> card.id },
+                    ) { index, card ->
                         CardItem(
                             card = card,
+                            modifier = if (index % 2 == 0) {
+                                Modifier.padding(start = 16.dp)
+                            } else {
+                                Modifier.padding(end = 16.dp)
+                            },
                             onClick = { onUseCard(card) },
                             onLongClick = { onEditRequest(card) },
                         )
@@ -271,6 +253,7 @@ private fun GroupCapsule(
 @Composable
 private fun CardItem(
     card: LoyaltyCard,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
@@ -281,7 +264,7 @@ private fun CardItem(
     Card(
         colors = CardDefaults.cardColors(containerColor = background),
         shape = RoundedCornerShape(18.dp),
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .height(130.dp)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
@@ -379,6 +362,3 @@ private fun EmptyState(modifier: Modifier = Modifier, onScanClick: () -> Unit) {
         }
     }
 }
-
-/** Пустое соединение: когда список не прокручиваем, жесты не уходят заголовку. */
-private object EmptyNestedScroll : NestedScrollConnection
