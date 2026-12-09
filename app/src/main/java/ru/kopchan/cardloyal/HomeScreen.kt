@@ -51,6 +51,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.LineHeightStyle
 
 /**
  * Главный экран: сетка карт в два столбца, отсортированных
@@ -279,43 +282,60 @@ private fun CardItem(
                 .padding(14.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            Row(verticalAlignment = Alignment.Top) {
-                Icon(
-                    imageVector = if (isQr) Icons.Filled.QrCode else Icons.Filled.ConfirmationNumber,
-                    contentDescription = null,
-                    tint = foreground,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = card.name,
-                    color = foreground,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 15.sp,
-                    maxLines = if (card.groups.isEmpty()) 3 else 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            // Группы карты — капсулы: фон капсулы = цвет текста карточки
-            if (card.groups.isNotEmpty()) {
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    card.groups.forEach { group ->
-                        Box(
-                            modifier = Modifier
-                                .background(foreground, RoundedCornerShape(percent = 50))
-                                .padding(horizontal = 8.dp, vertical = 2.dp),
-                        ) {
-                            Text(
-                                text = group,
-                                color = background,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+            // Название и группы идут плотной колонкой (фиксированный зазор
+            // между ними), а счётчик использований прижат к низу карточки.
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(verticalAlignment = Alignment.Top) {
+                    Icon(
+                        imageVector = if (isQr) Icons.Filled.QrCode else Icons.Filled.ConfirmationNumber,
+                        contentDescription = null,
+                        tint = foreground,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = card.name,
+                        color = foreground,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp,
+                        maxLines = if (card.groups.isEmpty()) 3 else 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                // Группы карты — компактные капсулы: фон капсулы = цвет текста
+                // карточки; фиксированная низкая высота вместо больших полей.
+                if (card.groups.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        card.groups.forEach { group ->
+                            Box(
+                                modifier = Modifier
+                                    .height(18.dp)
+                                    .background(foreground, RoundedCornerShape(percent = 50))
+                                    .padding(horizontal = 6.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = group,
+                                    color = background,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = TextStyle(
+                                        platformStyle = PlatformTextStyle(
+                                            includeFontPadding = false
+                                        ),
+                                        lineHeight = 10.sp, // Делаем высоту строки равной размеру шрифта
+                                        lineHeightStyle = LineHeightStyle(
+                                            alignment = LineHeightStyle.Alignment.Center,
+                                            trim = LineHeightStyle.Trim.Both
+                                        )
+                                    )
+                                )
+                            }
                         }
                     }
                 }
