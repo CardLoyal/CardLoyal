@@ -6,18 +6,28 @@ import org.json.JSONObject
 
 /**
  * Простое хранилище карт в SharedPreferences в виде JSON.
- * Список всегда сортируется: чаще используемые — выше.
+ * Список карт всегда сортируется: чаще используемые — выше.
+ *
+ * Группы — не отдельная сущность (выводятся из карт), но у каждой есть собственный
+ * [createdAt] в реестре `groups_meta` ({имя группы → метка создания}). Дата
+ * проставляется один раз — при первом появлении группы (её самой ранней картой) —
+ * и сохраняется, поэтому не «съезжает», если самую раннюю карту удалить.
  */
 object CardStore {
 
     private const val PREFS = "loyalty_cards"
     private const val KEY_CARDS = "cards_json"
     private const val KEY_LAST_GROUP = "last_group"
+    private const val KEY_GROUPS = "groups_meta"
 
     private lateinit var prefs: android.content.SharedPreferences
 
+    /** Реестр дат создания групп: имя → createdAt (загружается при init). */
+    private val groupCreatedAt = mutableMapOf<String, Long>()
+
     fun init(context: Context) {
         prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        loadGroupMeta()
     }
 
     fun loadSorted(): List<LoyaltyCard> {
@@ -60,6 +70,64 @@ object CardStore {
             })
         }
         prefs.edit().putString(KEY_CARDS, array.toString()).apply()
+        syncGroups(cards)
+    }
+
+    /**
+     * Группы, отсортированные для отображения: сначала по количеству связанных
+     * карт (больше — выше), затем по дате создания (свежее — выше), при равенстве
+     * — по алфавиту. Используется и для капсул-фильтров, и для списка выбора
+     * групп при связывании.
+     */
+    fun sortedGroups(cards: List<LoyaltyCard>): List<String> =
+        cards.flatMap { it.groups }.distinct().sortedWith(
+            compareByDescending<String> { group -> cards.count { group in it.groups } }
+                .thenByDescending { group -> createdAtOf(group, cards) }
+                .thenBy { it }
+        )
+
+    /**
+     * Синхронизирует реестр дат с текущими группами: новым группам проставляет
+     * дату их самой ранней карты (миграция существующих и регистрация новых),
+     * неиспользуемые удаляет. Вызывается при каждом [save].
+     */
+    private fun syncGroups(cards: List<LoyaltyCard>) {
+        val current = cards.flatMap { it.groups }.distinct().toSet()
+        var changed = false
+        current.forEach { group ->
+            if (group !in groupCreatedAt) {
+                groupCreatedAt[group] = earliestCardCreatedAt(group, cards)
+                changed = true
+            }
+        }
+        if (groupCreatedAt.keys.retainAll(current)) {
+            changed = true
+        }
+        if (changed) persistGroupMeta()
+    }
+
+    /** Дата создания группы: из реестра, иначе — по самой ранней её карте. */
+    private fun createdAtOf(group: String, cards: List<LoyaltyCard>): Long =
+        groupCreatedAt[group] ?: earliestCardCreatedAt(group, cards)
+
+    private fun earliestCardCreatedAt(group: String, cards: List<LoyaltyCard>): Long =
+        cards.filter { group in it.groups }.minOf { it.createdAt }
+
+    private fun loadGroupMeta() {
+        groupCreatedAt.clear()
+        val json = prefs.getString(KEY_GROUPS, null) ?: return
+        val obj = JSONObject(json)
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            groupCreatedAt[key] = obj.optLong(key)
+        }
+    }
+
+    private fun persistGroupMeta() {
+        val obj = JSONObject()
+        groupCreatedAt.forEach { (name, createdAt) -> obj.put(name, createdAt) }
+        prefs.edit().putString(KEY_GROUPS, obj.toString()).apply()
     }
 
     /** Последняя открытая группа (null — «Все»); открывается при запуске. */

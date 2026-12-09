@@ -20,10 +20,6 @@ data class LoyaltyCard(
     val createdAt: Long = System.currentTimeMillis(),
 )
 
-/** Все группы всех карт, отсортированные по алфавиту. */
-fun groupsOf(cards: List<LoyaltyCard>): List<String> =
-    cards.flatMap { it.groups }.distinct().sorted()
-
 /** Палитра цветов для выбора при добавлении карты. */
 val CardPalette = listOf(
     0xFFE53935.toInt(), // красный

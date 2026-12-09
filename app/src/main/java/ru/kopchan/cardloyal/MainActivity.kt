@@ -107,7 +107,7 @@ private fun App(lifecycleOwner: LifecycleOwner) {
             code = code,
             format = format,
             existing = existing,
-            allGroups = groupsOf(cards),
+            allGroups = CardStore.sortedGroups(cards),
             onDismiss = { scannedCode = null },
             onSave = { name, color, groups ->
                 val index = existing?.let { c -> cards.indexOfFirst { it.id == c.id } }
@@ -169,7 +169,7 @@ private fun App(lifecycleOwner: LifecycleOwner) {
             code = card.code,
             format = card.format,
             existing = card,
-            allGroups = groupsOf(cards),
+            allGroups = CardStore.sortedGroups(cards),
             isEditing = true,
             onDismiss = { editTarget = null },
             onSave = { name, color, groups ->

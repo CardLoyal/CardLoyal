@@ -79,7 +79,7 @@ fun HomeScreen(
 ) {
     val gridState = rememberLazyGridState()
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val groups = groupsOf(cards)
+    val groups = CardStore.sortedGroups(cards)
     val visibleCards = if (selectedGroup == null) {
         cards
     } else {
