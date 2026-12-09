@@ -112,7 +112,11 @@ fun HomeScreen(
                     columns = GridCells.Fixed(2),
                     contentPadding = PaddingValues(
                         top = innerPadding.calculateTopPadding(),
-                        bottom = innerPadding.calculateBottomPadding(),
+                        // Scaffold не включает FAB в innerPadding: отступ по высоте
+                        // кнопки «Сканировать» (56.dp) + её нижний отступ (16.dp),
+                        // чтобы кнопка не перекрывала последнюю карту, плюс зазор
+                        // как между картами (12.dp).
+                        bottom = innerPadding.calculateBottomPadding() + 56.dp + 16.dp + 12.dp,
                     ),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
