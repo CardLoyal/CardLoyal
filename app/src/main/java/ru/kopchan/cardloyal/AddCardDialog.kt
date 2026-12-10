@@ -1,5 +1,6 @@
 package ru.kopchan.cardloyal
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,9 +14,11 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -39,6 +42,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +59,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -153,8 +158,49 @@ fun AddCardDialog(
         )
     }
 
+    // Есть ли что терять при выходе: в создании новой карты — всегда (карта
+    // ещё не существует), в редактировании — только при реальных изменениях.
+    val hasChanges = if (existing == null) {
+        true
+    } else {
+        name.trim() != existing.name ||
+                selectedColor != existing.colorArgb.toInt() ||
+                selectedGroups.sorted() != existing.groups.sorted() ||
+                newGroupName.isNotBlank()
+    }
+    var showDiscardConfirm by remember { mutableStateOf(false) }
+
+    // Дропдаун групп открыт, пока поле групп в фокусе. Back закрывает меню,
+    // снимая фокус на служебный узел, поэтому тап по полю снова его открывает.
+    val groupInteractionSource = remember { MutableInteractionSource() }
+    val groupsFieldFocused by groupInteractionSource.collectIsFocusedAsState()
+    val groupMenuExpanded = groupsFieldFocused
+
+    // Выход из диалога (Back, тап мимо, кнопки выхода). Back идёт по шагам:
+    // 1) спрятать клавиатуру, 2) закрыть дропдаун групп, 3) при несохранённых
+    // данных — спросить подтверждение, иначе просто закрыть диалог.
+    val imeVisible = WindowInsets.isImeVisible
+    val keyboardController = LocalSoftwareKeyboardController.current
+    fun requestDismiss() {
+        if (imeVisible) {
+            keyboardController?.hide()
+            return
+        }
+        if (groupMenuExpanded) {
+            // Снимаем фокус: меню закрывается, а повторный тап по полю фокусирует
+            // его заново и снова раскрывает список.
+            dialogFocusRequester.requestFocus()
+            return
+        }
+        if (hasChanges) {
+            showDiscardConfirm = true
+        } else {
+            onDismiss()
+        }
+    }
+
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { requestDismiss() },
         title = {
             Text(
                 when {
@@ -232,8 +278,6 @@ fun AddCardDialog(
                 // дропдаун оставался открытым. BasicTextField эмитит
                 // FocusInteraction через наш interactionSource — по нему и вешаем
                 // раскрытие: потеря фокуса закрывает меню.
-                val groupInteractionSource = remember { MutableInteractionSource() }
-                val groupsFieldFocused by groupInteractionSource.collectIsFocusedAsState()
                 val query = newGroupName.trim()
                 val exactMatch = groupOptions.firstOrNull {
                     it.equals(query, ignoreCase = true)
@@ -244,8 +288,9 @@ fun AddCardDialog(
                             (query.isEmpty() || group.contains(query, ignoreCase = true))
                 }
                 ExposedDropdownMenuBox(
-                    // Раскрытие управляется фокусом поля
-                    expanded = groupsFieldFocused,
+                    // Раскрытие управляется фокусом поля: Back снимает фокус
+                    // (меню закрывается), тап по полю — открывает снова.
+                    expanded = groupMenuExpanded,
                     onExpandedChange = { },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -294,8 +339,8 @@ fun AddCardDialog(
                         ),
                     )
                     ExposedDropdownMenu(
-                        expanded = groupsFieldFocused,
-                        onDismissRequest = { },
+                        expanded = groupMenuExpanded,
+                        onDismissRequest = { dialogFocusRequester.requestFocus() },
                         // Ограничиваем высоту меню: material3 считает максимальную
                         // высоту как max(место над полем, место под полем), и если
                         // групп много, меню не влезает под поле — позиция откатывается
@@ -351,6 +396,10 @@ fun AddCardDialog(
                         }
                     }
                 }
+                // Back: сначала закрыть дропдаун (если открыт), затем —
+                // подтверждение выхода. BackHandler объявлен ПОСЛЕ поля, чтобы
+                // перекрыть собственный обработчик Back у ExposedDropdownMenuBox.
+                BackHandler { requestDismiss() }
                 Spacer(Modifier.height(16.dp))
                 Text(
                     text = "Цвет карточки",
@@ -419,6 +468,32 @@ fun AddCardDialog(
             null
         },
     )
+
+    if (showDiscardConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDiscardConfirm = false },
+            title = { Text("Закрыть без сохранения?") },
+            text = {
+                Text(
+                    if (existing == null) {
+                        "Новая карта не будет создана."
+                    } else {
+                        "Изменения не будут сохранены."
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { onDismiss() }) {
+                    Text("Закрыть")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDiscardConfirm = false }) {
+                    Text("Остаться")
+                }
+            },
+        )
+    }
 }
 
 @Composable
