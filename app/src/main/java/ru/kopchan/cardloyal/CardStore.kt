@@ -87,6 +87,25 @@ object CardStore {
         )
 
     /**
+     * Группы карты для капсул на карточке: исключается [hiddenGroup] (при
+     * активном фильтре эту группу на картах не показываем), остальные идут
+     * от самых редких — с наименьшим числом связанных карт, — к самым
+     * свежим (при равном количестве — новые раньше старых).
+     */
+    fun cardGroupsForDisplay(
+        card: LoyaltyCard,
+        cards: List<LoyaltyCard>,
+        hiddenGroup: String?,
+    ): List<String> {
+        val usage = cards.flatMap { it.groups }.groupingBy { it }.eachCount()
+        return card.groups
+            .filter { it != hiddenGroup }
+            .sortedWith(
+                compareBy({ group -> usage[group] ?: 0 }, { group -> -createdAtOf(group, cards) })
+            )
+    }
+
+    /**
      * Синхронизирует реестр дат с текущими группами: новым группам проставляет
      * дату их самой ранней карты (миграция существующих и регистрация новых),
      * неиспользуемые удаляет. Вызывается при каждом [save].

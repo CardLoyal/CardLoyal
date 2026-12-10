@@ -2,7 +2,6 @@ package ru.kopchan.cardloyal
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,7 +23,6 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -46,9 +44,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.PlatformTextStyle
@@ -183,6 +184,13 @@ fun HomeScreen(
                     ) { index, card ->
                         CardItem(
                             card = card,
+                            // При активном фильтре текущая группа на картах
+                            // не показывается (иначе она была бы у всех карт).
+                            groups = CardStore.cardGroupsForDisplay(
+                                card = card,
+                                cards = cards,
+                                hiddenGroup = selectedGroup,
+                            ),
                             modifier = if (index % 2 == 0) {
                                 Modifier.padding(start = 16.dp)
                             } else {
@@ -260,6 +268,7 @@ private fun GroupCapsule(
 @Composable
 private fun CardItem(
     card: LoyaltyCard,
+    groups: List<String>,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -304,40 +313,12 @@ private fun CardItem(
                 }
                 // Группы карты — компактные капсулы: фон капсулы = цвет текста
                 // карточки; фиксированная низкая высота вместо больших полей.
-                if (card.groups.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        card.groups.forEach { group ->
-                            Box(
-                                modifier = Modifier
-                                    .height(18.dp)
-                                    .background(foreground, RoundedCornerShape(percent = 50))
-                                    .padding(horizontal = 6.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = group,
-                                    color = background,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = TextStyle(
-                                        platformStyle = PlatformTextStyle(
-                                            includeFontPadding = false
-                                        ),
-                                        lineHeight = 10.sp, // Делаем высоту строки равной размеру шрифта
-                                        lineHeightStyle = LineHeightStyle(
-                                            alignment = LineHeightStyle.Alignment.Center,
-                                            trim = LineHeightStyle.Trim.Both
-                                        )
-                                    )
-                                )
-                            }
-                        }
-                    }
+                if (groups.isNotEmpty()) {
+                    GroupCapsuleRow(
+                        groups = groups,
+                        capsuleBackground = foreground,
+                        capsuleContent = background,
+                    )
                 }
             }
             Text(
@@ -352,6 +333,155 @@ private fun CardItem(
         }
     }
 }
+
+/**
+ * Капсулы групп на карте: максимум две строки. Если все группы не помещаются,
+ * в конце последней строки показывается капсула «...» — так место остаётся под
+ * уже показанные группы, а не под горизонтальную прокрутку.
+ *
+ * Порядок групп приходит отсортированным (сначала редкие и свежие).
+ */
+@Composable
+private fun GroupCapsuleRow(
+    groups: List<String>,
+    capsuleBackground: Color,
+    capsuleContent: Color,
+) {
+    val density = LocalDensity.current
+    val capsuleHeightPx = with(density) { CAPSULE_HEIGHT.roundToPx() }
+    val gapPx = with(density) { 4.dp.roundToPx() }
+
+    SubcomposeLayout { constraints ->
+        val itemConstraints = Constraints(maxWidth = constraints.maxWidth)
+
+        val capsules = subcompose("capsules") {
+            groups.forEach { group ->
+                GroupCapsuleCard(group, capsuleBackground, capsuleContent)
+            }
+        }.map { it.measure(itemConstraints) }
+        val overflow = subcompose("overflow") {
+            GroupCapsuleCard("...", capsuleBackground, capsuleContent)
+        }.first().measure(itemConstraints)
+
+        // Раскладываем по двум строкам; если что-то не влезает, резервируем
+        // место под капсулу «...» и укладываем остальное заново.
+        val widths = capsules.map { it.width }
+        val fullLimits = listOf(constraints.maxWidth, constraints.maxWidth)
+        var rows = packRows(widths, fullLimits, gapPx)
+
+        if (widths.size > rows.sumOf { it.size }) {
+            val reducedLimit = (constraints.maxWidth - overflow.width - gapPx).coerceAtLeast(0)
+            // Если вторая строка пуста, троеточие попадёт в первую строку — урезаем её;
+            // иначе урезаем только вторую строку.
+            val limitsWithOverflow = if (rows[1].isEmpty()) {
+                listOf(reducedLimit, constraints.maxWidth)
+            } else {
+                listOf(constraints.maxWidth, reducedLimit)
+            }
+            rows = packRows(widths, limitsWithOverflow, gapPx)
+
+            // На случай если после урезания второй строки она вдруг опустела:
+            if (rows[1].isEmpty()) {
+                rows = packRows(widths, listOf(reducedLimit, constraints.maxWidth), gapPx)
+            }
+        }
+        val hidden = widths.size - rows.sumOf { it.size }
+        val visibleRows = rows.filter { it.isNotEmpty() }
+        val lastRow = visibleRows.lastOrNull()
+
+        val rowWidth = visibleRows.maxOf { row ->
+            val baseWidth = row.sumOf { capsules[it].width } + gapPx * (row.size - 1)
+            if (row === lastRow && hidden > 0) {
+                baseWidth + gapPx + overflow.width
+            } else {
+                baseWidth
+            }
+        }.coerceAtMost(constraints.maxWidth)
+        val height = visibleRows.size * capsuleHeightPx +
+                (visibleRows.size - 1).coerceAtLeast(0) * gapPx
+
+        layout(width = rowWidth, height = height.coerceAtLeast(capsuleHeightPx)) {
+            var y = 0
+            visibleRows.forEach { row ->
+                var x = 0
+                row.forEach { index ->
+                    capsules[index].place(x, y)
+                    x += capsules[index].width + gapPx
+                }
+                if (row === lastRow && hidden > 0) {
+                    overflow.place(x, y)
+                }
+                y += capsuleHeightPx + gapPx
+            }
+        }
+    }
+}
+
+/** Капсула группы на карте: компактная, фон — цвет текста карточки. */
+@Composable
+private fun GroupCapsuleCard(
+    label: String,
+    capsuleBackground: Color,
+    capsuleContent: Color,
+) {
+    Box(
+        modifier = Modifier
+            .height(CAPSULE_HEIGHT)
+            .background(capsuleBackground, RoundedCornerShape(percent = 50))
+            .padding(horizontal = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = capsuleContent,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = TextStyle(
+                platformStyle = PlatformTextStyle(
+                    includeFontPadding = false
+                ),
+                lineHeight = 10.sp, // Делаем высоту строки равной размеру шрифта
+                lineHeightStyle = LineHeightStyle(
+                    alignment = LineHeightStyle.Alignment.Center,
+                    trim = LineHeightStyle.Trim.Both
+                )
+            )
+        )
+    }
+}
+
+/**
+ * Раскладка капсул по строкам: [widths] — ширины в px, [limit] — доступная
+ * ширина, [gap] — зазор между капсулами. Возвращает индексы капсул по строкам
+ * (не более двух); непоместившиеся в строки просто не попадают в результат.
+ */
+private fun packRows(widths: List<Int>, limits: List<Int>, gap: Int): List<List<Int>> {
+    val rows = MutableList(2) { mutableListOf<Int>() }
+    val used = MutableList(2) { 0 }
+    var currentRow = 0
+
+    widths.forEachIndexed { index, width ->
+        if (currentRow > 1) return@forEachIndexed
+        val limit = limits[currentRow]
+        val needed = if (rows[currentRow].isEmpty()) width else used[currentRow] + gap + width
+
+        if (needed <= limit) {
+            used[currentRow] = needed
+            rows[currentRow].add(index)
+        } else if (currentRow == 0 && width <= limits[1]) {
+            currentRow = 1
+            used[1] = width
+            rows[1].add(index)
+        } else {
+            currentRow = 2 // Дальше не помещается, прекращаем раскладку
+        }
+    }
+    return rows
+}
+
+private val CAPSULE_HEIGHT = 18.dp
 
 @Composable
 private fun EmptyState(modifier: Modifier = Modifier, onScanClick: () -> Unit) {
