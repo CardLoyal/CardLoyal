@@ -6,6 +6,7 @@
 .DS_Store
 /build
 /app/build
+/thirdparty/chiptextfield/build
 /captures
 .externalNativeBuild
 .cxx

@@ -37,8 +37,10 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.core:core-ktx:1.19.1")
 
-    // ChipTextField — нативное поле ввода с чипсами (Material 3)
-    implementation("io.github.dokar3:chiptextfield-m3:0.7.0-alpha05")
+    // ChipTextField — нативное поле ввода с чипсами (Material 3).
+    // Локальный форк из thirdparty/chiptextfield: позволяет перехватывать
+    // пустой Enter (Done) и показывать подсказку при наличии чипсов.
+    implementation(project(":chiptextfield"))
 
     // CameraX для предпросмотра камеры
     implementation("androidx.camera:camera-core:1.6.2")

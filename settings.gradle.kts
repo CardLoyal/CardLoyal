@@ -21,3 +21,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "CardLoyal"
 include(":app")
+include(":chiptextfield")
+project(":chiptextfield").projectDir = file("thirdparty/chiptextfield")

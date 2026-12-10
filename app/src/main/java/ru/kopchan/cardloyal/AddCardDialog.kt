@@ -3,6 +3,7 @@ package ru.kopchan.cardloyal
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -46,7 +47,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -65,9 +73,11 @@ import com.dokar.chiptextfield.rememberChipTextFieldState
  * чипсы внутри поля (× или клик по чипсу убирает), лейбл «Группы» — родной
  * плавающий, как у поля названия. Под полем — ExposedDropdownMenu с только
  * ещё не выбранными группами (фильтр по вводу + «Создать «…»»). Enter в
- * поле добавляет группу; Enter в поле названия переводит фокус на поле
- * групп. При открытии диалога фокус ни на чём — клавиатура не перекрывает
- * элементы.
+ * поле добавляет группу; Enter с пустым вводом закрывает дропдаун и снимает
+ * фокус (клавиатура уходит). Пока чипсы есть, а ввод пуст, после чипсов
+ * показывается подсказка «Можно ещё». Enter в поле названия переводит фокус
+ * на поле групп. При открытии диалога фокус ни на чём — клавиатура не
+ * перекрывает элементы.
  *
  * Группа, к которой не привязана ни одна карта, при выходе из диалога
  * исчезает (состав групп выводится из карт; в хранилище хранятся только их
@@ -103,6 +113,11 @@ fun AddCardDialog(
     // если чип убрали (×) и ни одна карта не получила эту группу — при выходе
     // она исчезнет.
     var extraGroups by remember { mutableStateOf(listOf<String>()) }
+    // «Приёмник» фокуса: clearFocus() в диалоге бесполезен — Android сразу
+    // отдаёт фокус первому фокусируемому элементу (полю «Название»), и
+    // клавиатура возвращается. Переводим фокус на невидимый узел: ввод теряет
+    // фокус, дропдаун закрывается, клавиатура уходит.
+    val dialogFocusRequester = remember { FocusRequester() }
     // Порядок вариантов не пересортировываем: allGroups уже отсортированы
     // (по количеству карт, затем по новизне — см. CardStore.sortedGroups),
     // новые группы, заведённые в этом диалоге, добавляются в конец.
@@ -151,6 +166,13 @@ fun AddCardDialog(
         },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                // Невидимый узел для снятия фокуса (см. dialogFocusRequester).
+                Box(
+                    modifier = Modifier
+                        .size(1.dp)
+                        .focusRequester(dialogFocusRequester)
+                        .focusable(),
+                )
                 if (existing != null && !isEditing) {
                     Text(
                         text = "Скорее всего, это та же карта. Можно обновить её название и цвет.",
@@ -179,9 +201,26 @@ fun AddCardDialog(
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     keyboardActions = KeyboardActions(
-                        onNext = { groupChipState.focusTextField() },
+                        // Переход к группам — только когда название уже введено.
+                        onNext = {
+                            if (name.isNotBlank()) groupChipState.focusTextField()
+                        },
                     ),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        // Аппаратный Enter — тоже переход к группам (IME Next
+                        // срабатывает только с виртуальной клавиатуры).
+                        .onPreviewKeyEvent {
+                            if (it.type == KeyEventType.KeyDown &&
+                                (it.key == Key.Enter || it.key == Key.NumPadEnter) &&
+                                name.isNotBlank()
+                            ) {
+                                groupChipState.focusTextField()
+                                true
+                            } else {
+                                false
+                            }
+                        },
                 )
                 Spacer(Modifier.height(12.dp))
                 // ChipTextField: выбранные группы — чипсы внутри поля (× или
@@ -220,12 +259,39 @@ fun AddCardDialog(
                         readOnlyChips = true,
                         onChipClick = { chip -> groupChipState.removeChip(chip) },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        // Enter (Done) с пустым вводом: библиотека сама чипс не
+                        // добавляет — закрываем дропдаун и снимаем фокус
+                        // (клавиатура уходит). С непустым вводом штатно
+                        // добавляется чипс, фокус остаётся в поле.
+                        keyboardActions = KeyboardActions(
+                            onDone = {
+                                if (newGroupName.isBlank()) {
+                                    // Пустой Done: фокус на «приёмник» →
+                                    // дропдаун закрывается, клавиатура уходит.
+                                    dialogFocusRequester.requestFocus()
+                                }
+                            },
+                        ),
+                        // Подсказка после чипсов: библиотека показывает её, пока
+                        // ввод пуст; выводим только когда есть выбранные группы.
+                        hint = {
+                            if (selectedGroups.isNotEmpty()) {
+                                Text(
+                                    text = "Можно ещё",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        },
                         interactionSource = groupInteractionSource,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            // Якорь меню — само поле (редактируемый якорь,
-                            // фокус поля не перехватывается)
-                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable),
+                        modifier = Modifier.fillMaxWidth(),
+                        // Якорь меню — сам ввод, а не всё поле: при раскрытии
+                        // меню Material 3 просит фокус у «якоря», и если якорь
+                        // на контейнере поля, фокус попадает в чипс/крестик,
+                        // а дропдаун мигает и закрывается.
+                        inputModifier = Modifier.menuAnchor(
+                            ExposedDropdownMenuAnchorType.PrimaryEditable,
+                        ),
                     )
                     ExposedDropdownMenu(
                         expanded = groupsFieldFocused,

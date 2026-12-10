@@ -1,0 +1,35 @@
+ChipTextField
+Copyright (c) dokar3 and contributors
+https://github.com/dokar3/ChipTextField
+
+This module contains a modified copy of the ChipTextField library,
+version v0.7.0-alpha05, distributed under the Apache License, Version 2.0.
+A copy of the license is provided in LICENSE.txt.
+
+Modifications made for CardLoyal (ru.kopchan.cardloyal):
+- Sources of the KMP modules chiptextfield-core and chiptextfield-m3 are merged
+  into a single Android library module.
+- The `expect/actual awaitFrame()` declaration is replaced with a single
+  implementation based on Compose `withFrameNanos` (Platform.kt).
+- Added `keyboardActions` parameter: custom keyboard actions are invoked before
+  the built-in chip creation, so the app can react to the Done action with an
+  empty input (e.g. close the dropdown and clear the focus).
+- Hardware Enter (Enter / Numpad Enter) with an empty input triggers the same
+  custom `onDone` handler as the software keyboard Done action.
+- Added `hint` slot: rendered inside the input field at the cursor position when
+  the input text is empty (a hint can stay visible while chips are present,
+  unlike the decoration-box placeholder).
+- Added `inputModifier` parameter: a modifier applied directly to the inner text
+  field, so callers can attach the Material 3 dropdown menu anchor
+  (`Modifier.menuAnchor()`) to the input instead of the whole field. Otherwise
+  the menu's focus request on opening lands on the first focusable child (chip
+  or its close icon) and the dropdown closes immediately.
+- Read-only chips (`readOnlyChips = true`) are no longer keyboard focusable
+  (`focusProperties { canFocus = ... }`): they cannot be edited, so focus must
+  not jump to them.
+- The text field focus state is reset when the input loses focus, so
+  `focusTextField()` keeps working for repeated focus requests.
+- `clearTextFieldFocus()` uses `clearFocus(force = true)`, otherwise a custom
+  focus exit can redirect the focus to another field instead of clearing it.
+- `imeAction` is no longer forced to Done: a custom action (e.g. Next) is
+  respected, Done is used only when the caller keeps the default.
