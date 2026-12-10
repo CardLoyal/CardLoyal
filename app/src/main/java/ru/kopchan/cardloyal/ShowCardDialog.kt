@@ -30,9 +30,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import ru.kopchan.cardloyal.R
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+
+/**
+ * Моноширинный шрифт для RAW-кода: ноль с точкой, чтобы 0 не путался с O
+ * (JetBrains Mono, лицензия SIL OFL 1.1 — текст лицензии в res/font).
+ */
+private val RawCodeFontFamily = FontFamily(
+    Font(R.font.jetbrains_mono_regular, FontWeight.Normal),
+    Font(R.font.jetbrains_mono_bold, FontWeight.Bold),
+)
 
 /**
  * Диалог показа карты: крупный штрих-код или QR-код для кассира.
@@ -98,13 +110,30 @@ fun ShowCardDialog(
                 } else {
                     Text(
                         text = card.code,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = RawCodeFontFamily,
                         color = Color.Black,
                         textAlign = TextAlign.Center,
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(Color.White, RoundedCornerShape(12.dp))
                             .padding(16.dp),
+                    )
+                }
+                // RAW-код отдельной белой полосой под кодом (#105):
+                // кассиру видно значение, даже если сканер не считает код
+                if (bitmap != null) {
+                    Text(
+                        text = card.code,
+                        fontFamily = RawCodeFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = MaterialTheme.typography.bodyMedium.fontSize,
+                        color = Color.Black,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                            .background(Color.White, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                     )
                 }
                 Spacer(Modifier.height(12.dp))
