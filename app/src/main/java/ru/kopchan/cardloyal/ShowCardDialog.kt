@@ -60,8 +60,8 @@ fun ShowCardDialog(
     val context = LocalContext.current
     val background = Color(card.colorArgb)
     val foreground = Color(textColorFor(card.colorArgb).toLong())
-    val bitmap: Bitmap? = remember(card.code, card.format) {
-        CodeRenderer.render(card.code, card.format)
+    val bitmap: Bitmap? = remember(card.code, card.format, card.qr) {
+        CodeRenderer.render(card.code, card.format, card.qr)
     }
 
     // Максимальная яркость, пока окно открыто; при закрытии — как было

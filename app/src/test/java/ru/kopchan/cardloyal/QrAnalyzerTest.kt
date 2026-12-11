@@ -1,0 +1,227 @@
+package ru.kopchan.cardloyal
+
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
+import com.google.zxing.qrcode.encoder.Encoder
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Проверки анализатора QR: штатный код воспроизводится без правок, лого
+ * в центре даёт «правки», сильно изменённый код — проприетарный.
+ */
+class QrAnalyzerTest {
+
+    /** Рисует матрицу QR на белом фоне (масштаб + тихая зона). */
+    private fun render(
+        matrix: com.google.zxing.qrcode.encoder.ByteMatrix,
+        scale: Int = 6,
+        quiet: Int = 4,
+    ): IntArray {
+        val dimension = matrix.width
+        val side = (dimension + 2 * quiet) * scale
+        val pixels = IntArray(side * side) { 0xFFFFFFFF.toInt() }
+        for (y in 0 until dimension) {
+            for (x in 0 until dimension) {
+                if (matrix.get(x, y).toInt() == 1) {
+                    for (dy in 0 until scale) {
+                        for (dx in 0 until scale) {
+                            val px = (x + quiet) * scale + dx
+                            val py = (y + quiet) * scale + dy
+                            pixels[py * side + px] = 0xFF000000.toInt()
+                        }
+                    }
+                }
+            }
+        }
+        return pixels
+    }
+
+    private fun encode(content: String, version: Int, mask: Int): com.google.zxing.qrcode.encoder.QRCode =
+        Encoder.encode(
+            content,
+            ErrorCorrectionLevel.Q,
+            mapOf(
+                EncodeHintType.QR_VERSION to version,
+                EncodeHintType.QR_MASK_PATTERN to mask,
+            ),
+        )
+
+    @Test
+    fun cleanQrIsReproducedExactly() {
+        val qr = encode("TEST-12345", version = 1, mask = 2)
+        val pixels = render(qr.matrix)
+        val side = (qr.matrix.width + 8) * 6
+
+        val info = QrAnalyzer.analyze(pixels, side, side, "TEST-12345")
+        assertNotNull(info)
+        info!!
+        assertEquals(1, info.version)
+        assertEquals("Q", info.ecLevel)
+        assertEquals(2, info.mask)
+        assertEquals("ALPHANUMERIC", info.mode)
+        assertEquals(0, info.anomalies)
+        assertNull(info.matrix)
+        assertFalse(info.isProprietary)
+        assertEquals("QR буквенный v1-ecQ-m2", QrAnalyzer.summaryRu(info))
+    }
+
+    @Test
+    fun numericQrModeIsDetected() {
+        val qr = encode("1234567890", version = 1, mask = 0)
+        val pixels = render(qr.matrix)
+        val side = (qr.matrix.width + 8) * 6
+
+        val info = QrAnalyzer.analyze(pixels, side, side, "1234567890")
+        assertNotNull("QR не распознан", info)
+        assertEquals("режим", "NUMERIC", info!!.mode)
+        assertEquals("QR числовой v1-ecQ-m0", QrAnalyzer.summaryRu(info))
+    }
+
+    @Test
+    fun logoCountsAsEdits() {
+        // v6: у неё много кодовых слов коррекции, поэтому код с логотипом
+        // в центре всё ещё читается — как настоящий QR с логотипом.
+        val content = "TEST-12345-ABCDEFGH"
+        val qr = encode(content, version = 6, mask = 2)
+        // «Логотип» 9×9 модулей в центре — 81 перевёрнутый модуль.
+        val flipped = flipBlock(qr.matrix, 16, 16, 24, 24)
+        assertEquals(81, flipped)
+        val pixels = render(qr.matrix)
+        val side = (qr.matrix.width + 8) * 6
+
+        val info = QrAnalyzer.analyze(pixels, side, side, content)
+        assertNotNull("QR не распознан", info)
+        info!!
+        assertEquals(81, info.anomalies)
+        assertNotNull(info.matrix)
+        assertFalse(info.isProprietary)
+        assertEquals(
+            "QR буквенный v6-ecQ-m2, с правками: 81",
+            QrAnalyzer.summaryRu(info),
+        )
+    }
+
+    private fun flipBlock(
+        matrix: com.google.zxing.qrcode.encoder.ByteMatrix,
+        x0: Int,
+        y0: Int,
+        x1: Int,
+        y1: Int,
+    ): Int {
+        var flipped = 0
+        for (y in y0..y1) for (x in x0..x1) {
+            matrix.set(x, y, if (matrix.get(x, y).toInt() == 1) 0 else 1)
+            flipped++
+        }
+        return flipped
+    }
+
+    @Test
+    fun heavilyEditedQrIsRejected() {
+        val qr = encode("TEST-12345", version = 1, mask = 2)
+        // Переворачиваем больше четверти модулей: такой код уже не читается
+        // штатным декодером, значит это шум или чужая генерация — сохранять
+        // и показывать его нельзя.
+        flipBlock(qr.matrix, 9, 9, 20, 20)
+        val pixels = render(qr.matrix)
+        val side = (qr.matrix.width + 8) * 6
+
+        assertNull(QrAnalyzer.analyze(pixels, side, side, "TEST-12345"))
+    }
+
+    @Test
+    fun smallEditsAreTreatedAsSamplingNoise() {
+        val content = "TEST-12345-ABCDEFGH"
+        val qr = encode(content, version = 6, mask = 2)
+        // 3×3 модуля (~0.5%) — это шум сэмплирования, а не правка: код
+        // показываем штатный, без сохранения матрицы кадра.
+        flipBlock(qr.matrix, 19, 19, 21, 21)
+        val pixels = render(qr.matrix)
+        val side = (qr.matrix.width + 8) * 6
+
+        val info = QrAnalyzer.analyze(pixels, side, side, content)
+        assertNotNull(info)
+        info!!
+        assertEquals(9, info.anomalies)
+        assertNotNull(info.matrix)
+        assertFalse(info.isProprietary)
+        assertTrue(QrAnalyzer.hasOnlySamplingNoise(info))
+        val clean = QrAnalyzer.cleaned(info)
+        assertEquals(0, clean.anomalies)
+        assertNull(clean.matrix)
+    }
+
+    @Test
+    fun mergedFramesRemoveSamplingNoise() {
+        val content = "TEST-12345-ABCDEFGH"
+        val qr = encode(content, version = 6, mask = 2)
+        val side = (qr.matrix.width + 8) * 6
+        // Три кадра, в каждом «сбой сэмплирования» в своём месте: слияние
+        // по большинству должно вернуть исходный код без этих расхождений.
+        fun frame(block: Int): QrInfo? {
+            val x0 = 10 + block * 4
+            flipBlock(qr.matrix, x0, 12, x0 + 2, 14)
+            val pixels = render(qr.matrix)
+            flipBlock(qr.matrix, x0, 12, x0 + 2, 14)
+            return QrAnalyzer.analyze(pixels, side, side, content)
+        }
+        val frames = (0..2).mapNotNull { frame(it) }
+        assertEquals(3, frames.size)
+        assertTrue(frames.all { it.anomalies == 9 && it.matrix != null })
+
+        val merged = QrAnalyzer.mergeMatrices(frames.map { it.matrix!! })
+        assertNotNull(merged)
+        val info = QrAnalyzer.analyzeMatrix(merged!!, content)
+        assertNotNull(info)
+        assertEquals(0, info!!.anomalies)
+        assertNull(info.matrix)
+
+        // Шум в разных модулях каждого кадра — это не правки.
+        val resolved = QrAnalyzer.resolveFrames(frames, content)
+        assertNotNull(resolved)
+        assertEquals(0, resolved!!.anomalies)
+        assertNull(resolved.matrix)
+    }
+
+    @Test
+    fun storedMatrixUnpacksBackToOriginal() {
+        val content = "TEST-12345-ABCDEFGH"
+        val qr = encode(content, version = 6, mask = 2)
+        flipBlock(qr.matrix, 16, 16, 24, 24)
+        val pixels = render(qr.matrix)
+        val side = (qr.matrix.width + 8) * 6
+        val info = QrAnalyzer.analyze(pixels, side, side, content)
+        assertNotNull(info)
+        val unpacked = QrAnalyzer.unpackMatrix(info!!.matrix!!)
+        assertNotNull(unpacked)
+        assertEquals(41, unpacked!!.width)
+        for (y in 0 until 41) {
+            for (x in 0 until 41) {
+                assertEquals(
+                    "модуль ($x,$y)",
+                    qr.matrix.get(x, y).toInt() == 1,
+                    unpacked.get(x, y),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun brokenStoredMatrixIsRejected() {
+        assertNull(QrAnalyzer.unpackMatrix(""))
+        assertNull(QrAnalyzer.unpackMatrix("21"))
+        assertNull(QrAnalyzer.unpackMatrix("21:zzzz"))
+        assertNull(QrAnalyzer.unpackMatrix("100:00ff"))
+    }
+
+    @Test
+    fun notAQuarReturnsNull() {
+        val pixels = IntArray(200 * 200) { 0xFFFFFFFF.toInt() }
+        assertNull(QrAnalyzer.analyze(pixels, 200, 200, "TEST-12345"))
+    }
+}

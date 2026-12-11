@@ -50,6 +50,7 @@ object CardStore {
                     (0 until groupsArray.length()).map { i -> groupsArray.getString(i) }
                 },
                 createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+                qr = o.optJSONObject("qr")?.toQrInfo(),
             )
         }
         return sortCards(cards)
@@ -67,6 +68,7 @@ object CardStore {
                 put("usageCount", c.usageCount)
                 put("groups", JSONArray(c.groups))
                 put("createdAt", c.createdAt)
+                c.qr?.let { put("qr", it.toJson()) }
             })
         }
         prefs.edit().putString(KEY_CARDS, array.toString()).apply()
@@ -162,4 +164,27 @@ object CardStore {
             compareByDescending<LoyaltyCard> { it.usageCount }
                 .thenByDescending { it.createdAt }
         )
+}
+
+/** QR-структура карты → JSON (сохраняется вместе с картой). */
+private fun QrInfo.toJson(): JSONObject = JSONObject().apply {
+    put("v", version)
+    put("ecc", ecLevel)
+    put("mask", mask)
+    put("mode", mode)
+    anomalies?.let { put("anomalies", it) }
+    matrix?.let { put("matrix", it) }
+}
+
+/** JSON → QR-структура; null для карт, отсканированных до появления #111. */
+private fun JSONObject.toQrInfo(): QrInfo? {
+    if (!has("v")) return null
+    return QrInfo(
+        version = optInt("v"),
+        ecLevel = optString("ecc"),
+        mask = optInt("mask"),
+        mode = optString("mode"),
+        anomalies = if (has("anomalies")) optInt("anomalies") else null,
+        matrix = optString("matrix").takeIf { it.isNotEmpty() },
+    )
 }

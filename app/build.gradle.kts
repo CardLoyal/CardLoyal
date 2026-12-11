@@ -53,4 +53,7 @@ dependencies {
 
     // ZXing — генерация изображения кода для показа карты
     implementation("com.google.zxing:core:3.5.4")
+
+    // JUnit — юнит-тесты анализатора QR (version/ECC/маска/режим/правки)
+    testImplementation("junit:junit:4.13.2")
 }

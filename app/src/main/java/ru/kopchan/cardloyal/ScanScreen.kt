@@ -3,12 +3,15 @@ package ru.kopchan.cardloyal
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Rect
+import android.util.Size
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
@@ -53,6 +56,7 @@ import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
 import kotlin.math.max
@@ -67,7 +71,7 @@ import kotlin.math.max
 fun ScanScreen(
     lifecycleOwner: LifecycleOwner,
     onBack: () -> Unit,
-    onDetected: (code: String, format: String) -> Unit,
+    onDetected: (ScannedCode) -> Unit,
 ) {
     val context = LocalContext.current
     var hasPermission by remember {
@@ -88,6 +92,12 @@ fun ScanScreen(
     val cameraProviderFuture = remember { ProcessCameraProvider.getInstance(context) }
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
     val handled = remember { AtomicBoolean(false) }
+    // Сколько кадров уже пробовали разобрать как QR (для повторных попыток,
+    // если кадр сэмплировался с шумом и матрица не читается).
+    val qrAttempts = remember { AtomicInteger(0) }
+    // Матрицы QR, снятые с нескольких кадров: сливаем их по большинству,
+    // чтобы погасить шум сэмплирования.
+    val qrFrames = remember { mutableListOf<QrInfo>() }
     // Геометрия прицельной рамки и окна — для отсева кодов вне рамки
     val framePxRef = remember { AtomicReference(IntSize.Zero) }
     val windowPxRef = remember { AtomicReference(IntSize.Zero) }
@@ -112,13 +122,25 @@ fun ScanScreen(
 
         val scanner = BarcodeScanning.getClient()
         val previewUseCase = Preview.Builder().build()
+        // Разрешение анализа повыше: для точного сэмплирования модулей QR
+        // нужно ~10+ пикселей на модуль (640×480 даёт вчетверо меньше).
         val analysisUseCase = ImageAnalysis.Builder()
+            .setResolutionSelector(
+                ResolutionSelector.Builder()
+                    .setResolutionStrategy(
+                        ResolutionStrategy(
+                            Size(1920, 1080),
+                            ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
+                        )
+                    )
+                    .build()
+            )
             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
             .build()
 
         analysisUseCase.setAnalyzer(ContextCompat.getMainExecutor(context)) { proxy ->
-            handleFrame(proxy, scanner, handled, framePxRef, windowPxRef) { code, format ->
-                onDetected(code, format)
+            handleFrame(proxy, scanner, handled, qrAttempts, qrFrames, framePxRef, windowPxRef) { scanned ->
+                onDetected(scanned)
             }
         }
 
@@ -187,13 +209,16 @@ fun ScanScreen(
     }
 }
 
+@androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class)
 private fun handleFrame(
     proxy: ImageProxy,
     scanner: com.google.mlkit.vision.barcode.BarcodeScanner,
     handled: AtomicBoolean,
+    qrAttempts: AtomicInteger,
+    qrFrames: MutableList<QrInfo>,
     framePxRef: AtomicReference<IntSize>,
     windowPxRef: AtomicReference<IntSize>,
-    onDetected: (String, String) -> Unit,
+    onDetected: (ScannedCode) -> Unit,
 ) {
     if (handled.get()) {
         proxy.close()
@@ -222,11 +247,127 @@ private fun handleFrame(
                     )
             }
             if (found != null && handled.compareAndSet(false, true)) {
-                onDetected(found.rawValue!!, formatName(found.format))
+                val value = found.rawValue!!
+                val format = formatName(found.format)
+                var submit: ScannedCode? = null
+                if (format == "QR_CODE") {
+                    // Для QR вытаскиваем точную структуру: версия, ECC, маска,
+                    // режим и расхождения с пересозданной матрицей (#111).
+                    val qr = analyzeQr(proxy, found, value)
+                    when {
+                        // Кадр не разобрался — пробуем следующий.
+                        qr == null -> Unit
+                        // Точное совпадение или проприетарный код с готовой
+                        // матрицей — ждать больше нечего.
+                        qr.anomalies == null || qr.anomalies == 0 ->
+                            submit = ScannedCode(value, format, qr)
+                        else -> {
+                            qrFrames.add(qr)
+                            if (qrFrames.size >= QR_FRAMES) {
+                                submit = ScannedCode(value, format, QrAnalyzer.resolveFrames(qrFrames, value))
+                            }
+                        }
+                    }
+                    if (submit == null) {
+                        if (qrAttempts.incrementAndGet() < MAX_QR_ATTEMPTS) {
+                            handled.set(false)
+                        } else {
+                            // Кадры кончились: берём лучшее, что сняли.
+                            submit = ScannedCode(
+                                value,
+                                format,
+                                QrAnalyzer.resolveFrames(qrFrames, value),
+                            )
+                        }
+                    }
+                } else {
+                    submit = ScannedCode(value, format, null)
+                }
+                submit?.let(onDetected)
             }
             proxy.close()
         }
         .addOnFailureListener { proxy.close() }
+}
+
+/** Сколько кадров снимаем, чтобы погасить шум сэмплирования. */
+private const val QR_FRAMES = 5
+
+/** Сколько кадров всего пробуем, прежде чем принять неидеальный результат. */
+private const val MAX_QR_ATTEMPTS = 6
+
+/**
+ * Точная структура QR по кадру камеры. Кадр приходит в YUV_420_888 в
+ * сенсорной ориентации; берём Y-плоскость (яркость) напрямую, без
+ * ImageProxy.toBitmap() — так не зависим от её поворотов и padding'а строк.
+ * ZXing-детектор сам разбирается с поворотом кода. Если в полном кадре сетка
+ * не нашлась — пробуем кроп по рамке от ML Kit с запасом.
+ */
+@androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class)
+private fun analyzeQr(proxy: ImageProxy, barcode: Barcode, content: String): QrInfo? {
+    val image = proxy.image ?: return null
+    val plane = image.planes.firstOrNull() ?: return null
+    val width = image.width
+    val height = image.height
+    if (width <= 0 || height <= 0) return null
+    val pixelStride = plane.pixelStride
+    if (pixelStride <= 0) return null
+    val rowStride = plane.rowStride
+    val buffer = plane.buffer
+    buffer.rewind()
+    val luma = ByteArray(width * height)
+    val row = ByteArray(rowStride)
+    for (y in 0 until height) {
+        val len = minOf(rowStride, buffer.remaining())
+        if (len <= 0) break
+        buffer.get(row, 0, len)
+        var src = 0
+        var dst = y * width
+        for (x in 0 until width) {
+            if (src >= len) break
+            luma[dst++] = row[src]
+            src += pixelStride
+        }
+    }
+
+    QrAnalyzer.analyzeLuma(luma, width, height, content)?.let { return it }
+    val box = barcode.boundingBox ?: return null
+    val rect = mapBoxToBuffer(box, width, height, proxy.imageInfo.rotationDegrees) ?: return null
+    val crop = cropLuma(luma, width, rect)
+    return QrAnalyzer.analyzeLuma(crop, rect.width(), rect.height(), content)
+}
+
+/**
+ * Рамка кода в координатах повёрнутого кадра → прямоугольник исходного
+ * (сенсорного) буфера с запасом 20%, чтобы попала тихая зона.
+ */
+private fun mapBoxToBuffer(box: Rect, width: Int, height: Int, rotation: Int): Rect? {
+    val rotated = rotation % 180 != 0
+    val rotatedW = if (rotated) height else width
+    val rotatedH = if (rotated) width else height
+    val margin = (max(box.width(), box.height()) * 0.2f).toInt()
+    val left = (box.left - margin).coerceIn(0, rotatedW - 1)
+    val top = (box.top - margin).coerceIn(0, rotatedH - 1)
+    val right = (box.right + margin).coerceIn(left + 1, rotatedW)
+    val bottom = (box.bottom + margin).coerceIn(top + 1, rotatedH)
+    val rect = when (rotation) {
+        90 -> Rect(top, height - right, bottom, height - left)
+        180 -> Rect(width - right, height - bottom, width - left, height - top)
+        270 -> Rect(width - bottom, left, width - top, right)
+        else -> Rect(left, top, right, bottom)
+    }
+    return rect.takeIf { it.width() > 0 && it.height() > 0 }
+}
+
+/** Копия прямоугольной области Y-плоскости (для повторного разбора QR). */
+private fun cropLuma(luma: ByteArray, width: Int, rect: Rect): ByteArray {
+    val w = rect.width()
+    val h = rect.height()
+    val out = ByteArray(w * h)
+    for (y in 0 until h) {
+        System.arraycopy(luma, (rect.top + y) * width + rect.left, out, y * w, w)
+    }
+    return out
 }
 
 /**

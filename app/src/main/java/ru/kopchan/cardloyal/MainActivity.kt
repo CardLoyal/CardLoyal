@@ -40,8 +40,8 @@ class MainActivity : ComponentActivity() {
 @androidx.compose.runtime.Composable
 private fun App(lifecycleOwner: LifecycleOwner) {
     var scanning by remember { mutableStateOf(false) }
-    // Код и формат freshly отсканированного кода (для диалога добавления)
-    var scannedCode by remember { mutableStateOf<Pair<String, String>?>(null) }
+    // Код, формат и (для QR) структура freshly отсканированного кода
+    var scannedCode by remember { mutableStateOf<ScannedCode?>(null) }
     var showCard by remember { mutableStateOf<LoyaltyCard?>(null) }
     var editTarget by remember { mutableStateOf<LoyaltyCard?>(null) }
 
@@ -73,9 +73,9 @@ private fun App(lifecycleOwner: LifecycleOwner) {
         ScanScreen(
             lifecycleOwner = lifecycleOwner,
             onBack = { scanning = false },
-            onDetected = { code, format ->
+            onDetected = { scanned ->
                 scanning = false
-                scannedCode = code to format
+                scannedCode = scanned
             },
         )
     } else {
@@ -101,11 +101,16 @@ private fun App(lifecycleOwner: LifecycleOwner) {
     }
 
     // Диалог добавления новой карты после сканирования
-    scannedCode?.let { (code, format) ->
-        val existing = cards.firstOrNull { it.code == code }
+    scannedCode?.let { scanned ->
+        val existing = cards.firstOrNull { it.code == scanned.code }
+        // Матрица не нужна, если код штатный: он и так воспроизводится точно.
+        val reusableQr = existing?.qr?.takeIf {
+            it.matrix == null || QrAnalyzer.isUsableMatrix(it, scanned.code)
+        }
         AddCardDialog(
-            code = code,
-            format = format,
+            code = scanned.code,
+            format = scanned.format,
+            qr = scanned.qr ?: reusableQr,
             existing = existing,
             allGroups = CardStore.sortedGroups(cards),
             onDismiss = { scannedCode = null },
@@ -116,16 +121,20 @@ private fun App(lifecycleOwner: LifecycleOwner) {
                         name = name,
                         colorArgb = color.toLong(),
                         groups = groups,
+                        // Новая матрица битая/не разобралась — старую невалидную
+                        // не тащим дальше, показываем код сверху.
+                        qr = scanned.qr ?: reusableQr,
                     )
                 } else {
                     cards.add(
                         0,
                         LoyaltyCard(
                             name = name,
-                            code = code,
-                            format = format,
+                            code = scanned.code,
+                            format = scanned.format,
                             colorArgb = color.toLong(),
                             groups = groups,
+                            qr = scanned.qr,
                         )
                     )
                 }
@@ -168,6 +177,7 @@ private fun App(lifecycleOwner: LifecycleOwner) {
         AddCardDialog(
             code = card.code,
             format = card.format,
+            qr = card.qr,
             existing = card,
             allGroups = CardStore.sortedGroups(cards),
             isEditing = true,

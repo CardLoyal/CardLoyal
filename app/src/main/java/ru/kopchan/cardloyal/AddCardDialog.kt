@@ -96,6 +96,7 @@ import com.dokar.chiptextfield.rememberChipTextFieldState
 fun AddCardDialog(
     code: String,
     format: String,
+    qr: QrInfo? = null,
     existing: LoyaltyCard?,
     allGroups: List<String>,
     onDismiss: () -> Unit,
@@ -228,7 +229,7 @@ fun AddCardDialog(
                     Spacer(Modifier.height(12.dp))
                 }
                 Text(
-                    text = "Код: ${formatRu(format)}",
+                    text = "Код: " + (qr?.let { QrAnalyzer.summaryRu(it) } ?: formatRu(format)),
                     style = MaterialTheme.typography.labelLarge,
                 )
                 Text(
@@ -529,16 +530,16 @@ class GroupChip(text: String) : Chip(text)
 
 /** Человекочитаемое название формата кода. */
 fun formatRu(mlKitFormat: String): String = when (mlKitFormat) {
-    "QR_CODE" -> "QR-код"
-    "CODE_128" -> "штрих-код Code 128"
-    "CODE_39" -> "штрих-код Code 39"
-    "CODE_93" -> "штрих-код Code 93"
-    "CODABAR" -> "штрих-код Codabar"
-    "EAN_13" -> "штрих-код EAN-13"
-    "EAN_8" -> "штрих-код EAN-8"
-    "UPC_A" -> "штрих-код UPC-A"
-    "UPC_E" -> "штрих-код UPC-E"
-    "ITF" -> "штрих-код ITF"
+    "QR_CODE" -> "QR"
+    "CODE_128" -> "штрих Code 128"
+    "CODE_39" -> "штрих Code 39"
+    "CODE_93" -> "штрих Code 93"
+    "CODABAR" -> "штрих Codabar"
+    "EAN_13" -> "штрих EAN-13"
+    "EAN_8" -> "штрих EAN-8"
+    "UPC_A" -> "штрих UPC-A"
+    "UPC_E" -> "штрих UPC-E"
+    "ITF" -> "штрих ITF"
     "DATA_MATRIX" -> "Data Matrix"
     "AZTEC" -> "Aztec"
     "PDF417" -> "PDF417"

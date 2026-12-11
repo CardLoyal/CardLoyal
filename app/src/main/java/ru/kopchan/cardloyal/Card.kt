@@ -18,6 +18,11 @@ data class LoyaltyCard(
     /** Группы (категории), к которым относится карта. */
     val groups: List<String> = emptyList(),
     val createdAt: Long = System.currentTimeMillis(),
+    /**
+     * Точная структура QR-кода (версия, ECC, маска, режим, правки) —
+     * заполняется при сканировании QR, для штрих-кодов null.
+     */
+    val qr: QrInfo? = null,
 )
 
 /** Палитра цветов для выбора при добавлении карты. */
