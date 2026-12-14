@@ -1,8 +1,8 @@
 name: Release
 
-# Ручной запуск из main. Workflow проверяет, что версия поднята относительно
-# последнего тега, прогоняет тесты, собирает подписанные APK, создаёт
-# аттестации, тег и GitHub Release с файлами.
+# Запускается после успешного workflow Tests, если versionName/versionCode
+# подняты, либо вручную из main. Проверяет версию, собирает подписанные APK,
+# создаёт аттестации, тег и GitHub Release, обновляет таблицу в README.
 on:
   workflow_dispatch:
     inputs:
@@ -14,6 +14,10 @@ on:
         description: 'Пароль ключа. Пусто — как пароль хранилища.'
         required: false
         type: string
+  workflow_run:
+    workflows: ["Tests"]
+    types: [completed]
+    branches: [main]
 
 permissions:
   contents: write
@@ -25,8 +29,43 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  detect:
+    name: Проверить версию
+    if: |
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      should_release: ${{ steps.check.outputs.should_release }}
+      version_name: ${{ steps.check.outputs.version_name }}
+      version_code: ${{ steps.check.outputs.version_code }}
+      tag: ${{ steps.check.outputs.tag }}
+      latest_tag: ${{ steps.check.outputs.latest_tag }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Проверить версию
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW_RUN_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: bash .github/scripts/check-version.sh --detect
+
   release:
     name: Подписанный релиз
+    needs: detect
+    if: needs.detect.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -37,6 +76,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
           fetch-tags: true
 
@@ -59,13 +99,9 @@ jobs:
           sdkmanager --install "platform-tools" "platforms;android-37.0" "build-tools;36.0.0"
           yes | sdkmanager --licenses > /dev/null || true
 
-      - name: Проверить версию и ветку
-        id: version
-        run: bash .github/scripts/check-version.sh
-
       - name: Проверить, что релиз ещё не создан
         run: |
-          TAG="${{ steps.version.outputs.tag }}"
+          TAG="${{ needs.detect.outputs.tag }}"
           if gh release view "$TAG" > /dev/null 2>&1; then
             echo "::error::Релиз $TAG уже существует. Поднимите версию."
             exit 1
@@ -111,7 +147,7 @@ jobs:
       - name: Собрать файлы релиза и проверить подпись
         run: |
           set -euo pipefail
-          VERSION="${{ steps.version.outputs.version_name }}"
+          VERSION="${{ needs.detect.outputs.version_name }}"
           mkdir -p dist
 
           for apk in app/build/outputs/apk/release/*.apk; do
@@ -148,8 +184,8 @@ jobs:
       - name: Создать тег
         run: |
           set -euo pipefail
-          TAG="${{ steps.version.outputs.tag }}"
-          VERSION="${{ steps.version.outputs.version_name }}"
+          TAG="${{ needs.detect.outputs.tag }}"
+          VERSION="${{ needs.detect.outputs.version_name }}"
           if ! git rev-parse -q --verify "refs/tags/$TAG" > /dev/null; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -160,9 +196,9 @@ jobs:
       - name: Создать GitHub Release
         run: |
           set -euo pipefail
-          TAG="${{ steps.version.outputs.tag }}"
-          VERSION="${{ steps.version.outputs.version_name }}"
-          PREV="${{ steps.version.outputs.latest_tag }}"
+          TAG="${{ needs.detect.outputs.tag }}"
+          VERSION="${{ needs.detect.outputs.version_name }}"
+          PREV="${{ needs.detect.outputs.latest_tag }}"
 
           if [ -n "$PREV" ]; then
             COMPARE="https://github.com/${GITHUB_REPOSITORY}/compare/${PREV}...${TAG}"
@@ -200,8 +236,8 @@ jobs:
       - name: Обновить таблицу скачивания в README
         run: |
           set -euo pipefail
-          TAG="${{ steps.version.outputs.tag }}"
-          VERSION="${{ steps.version.outputs.version_name }}"
+          TAG="${{ needs.detect.outputs.tag }}"
+          VERSION="${{ needs.detect.outputs.version_name }}"
 
           python3 .github/scripts/update-readme.py "$VERSION" "$TAG" "$GITHUB_REPOSITORY"
 

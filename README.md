@@ -159,17 +159,24 @@ apksigner verify --print-certs app/build/outputs/apk/release/app-universal-relea
 
 ## Релизы через GitHub Actions
 
-Workflow **Release** запускается вручную из ветки `main` и делает следующее:
+Workflow **Release** запускается автоматически после успешного workflow
+**Tests**, если в `main` подняты `versionName`/`versionCode`. Вручную его тоже
+можно запустить — через **Actions → Release → Run workflow** — например, для
+повторной попытки.
 
-1. проверяет, что `versionName` выше последнего тега `v*`, а `versionCode` —
-   больше, чем в прошлом релизе;
-2. прогоняет юнит-тесты и lint;
-3. собирает подписанные универсальный APK и APK под каждую ABI;
+1. проверяет ветку `main`, что `versionName` выше последнего тега `v*`, а
+   `versionCode` больше, чем в прошлом релизе;
+2. для автозапуска требует успешного завершения **Tests**;
+3. прогоняет юнит-тесты и lint, собирает подписанные универсальный APK и APK
+   под каждую ABI;
 4. создаёт build provenance attestation для каждого APK;
 5. создаёт тег `v<versionName>` и GitHub Release с APK, `SHA256SUMS.txt` и
    ссылкой на полный diff коммитов;
 6. обновляет в README таблицу «Скачать» ссылками на файлы этого релиза и
    коммитит изменение в `main`.
+
+Если версия не изменилась, тяжёлая сборка не запускается. Если сборка упала и
+тег ещё не создан, следующий push с той же версией повторит попытку.
 
 Файлы в релизе содержат версию: `CardLoyal-<версия>-universal.apk`,
 `CardLoyal-<версия>-arm64-v8a.apk`, `CardLoyal-<версия>-armeabi-v7a.apk`,
@@ -227,9 +234,12 @@ gh secret set RELEASE_KEY_ALIAS --body cardloyal
 
 1. Поднимите `versionCode` и `versionName` в `app/build.gradle.kts`
    (например, `1.0.1` / `2`).
-2. Закоммитьте изменения в `main`.
-3. Откройте **Actions → Release → Run workflow**, выберите `main` и запустите.
+2. Закоммитьте изменения и запушьте в `main`.
+3. Дождитесь успешного **Tests** — после него **Release** запустится сам.
 4. Дождитесь создания тега и релиза.
+
+Если нужно запустить повторно, используйте **Actions → Release → Run workflow**.
+Пока тег версии не создан, повторный push с той же версией тоже вызовет релиз.
 
 Проверка аттестации скачанного APK:
 
