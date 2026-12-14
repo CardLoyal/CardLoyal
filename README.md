@@ -150,6 +150,32 @@ Workflow **Release** запускается вручную из ветки `main
 
 ### Настройка секретов
 
+#### Автоматически (Windows PowerShell)
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/setup-release-signing.ps1
+```
+
+Скрипт спросит путь к keystore, alias и пароли (ввод скрыт), создаст ключ
+RSA 4096, проверит его и предложит залить секреты через `gh`. Если `gh` не
+установлен или вы откажетесь, он выведет значения для ручного добавления в
+**Settings → Secrets and variables → Actions**. Пароли не печатаются и не
+передаются аргументами командной строки; ключ остаётся локально и не попадает
+в git.
+
+Полезные параметры:
+
+```powershell
+# Другой путь к ключу и репозиторий, без автоматической заливки
+powershell -ExecutionPolicy Bypass -File scripts/setup-release-signing.ps1 `
+  -Keystore C:\keys\cardloyal.keystore -Repo Kopchan/CardLoyal -NoSecrets
+
+# Также напечатать пароли (если хотите вставить их в секреты вручную)
+powershell -ExecutionPolicy Bypass -File scripts/setup-release-signing.ps1 -NoSecrets -PrintValues
+```
+
+#### Вручную
+
 ```bash
 # keystore в base64 (Linux/macOS)
 base64 -w0 release.keystore | gh secret set RELEASE_KEYSTORE_BASE64
@@ -242,6 +268,7 @@ cardloyal/
 ├── settings.gradle.kts              # Модули и репозитории
 ├── gradle/wrapper/                  # Gradle Wrapper
 ├── docs/screenshots/                # Скриншоты для README
+├── scripts/setup-release-signing.ps1 # Интерактивная настройка подписи
 ├── .github/workflows/               # CI: тесты и релиз
 ├── thirdparty/chiptextfield/        # Форк ChipTextField (Apache 2.0)
 └── app/

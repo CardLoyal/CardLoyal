@@ -16,6 +16,8 @@
 /keystore.properties
 *.jks
 *.keystore
+*.jks.bak-*
+*.keystore.bak-*
 # Python-кэш служебных скриптов CI
 __pycache__/
 *.pyc
