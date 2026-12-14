@@ -32,8 +32,17 @@
 ## Скачать
 
 <!-- latest-release:start -->
-Релизов пока нет. После первого запуска workflow **Release** здесь появится
-таблица для скачивания последней версии.
+**Последняя версия: [1.0.0](https://github.com/Kopchan/CardLoyal/releases/tag/v1.0.0)**
+
+| Сборка | Для чего | APK |
+|---|---|---|
+| Универсальная | любое устройство | [CardLoyal-1.0.0-universal.apk](https://github.com/Kopchan/CardLoyal/releases/download/v1.0.0/CardLoyal-1.0.0-universal.apk) |
+| ARM64 | большинство современных телефонов | [CardLoyal-1.0.0-arm64-v8a.apk](https://github.com/Kopchan/CardLoyal/releases/download/v1.0.0/CardLoyal-1.0.0-arm64-v8a.apk) |
+| ARMv7 | старые 32-битные телефоны | [CardLoyal-1.0.0-armeabi-v7a.apk](https://github.com/Kopchan/CardLoyal/releases/download/v1.0.0/CardLoyal-1.0.0-armeabi-v7a.apk) |
+| x86_64 | эмуляторы и планшеты x86_64 | [CardLoyal-1.0.0-x86_64.apk](https://github.com/Kopchan/CardLoyal/releases/download/v1.0.0/CardLoyal-1.0.0-x86_64.apk) |
+| x86 | старые эмуляторы x86 | [CardLoyal-1.0.0-x86.apk](https://github.com/Kopchan/CardLoyal/releases/download/v1.0.0/CardLoyal-1.0.0-x86.apk) |
+
+[Все файлы релиза, включая SHA256SUMS.txt](https://github.com/Kopchan/CardLoyal/releases/tag/v1.0.0)
 <!-- latest-release:end -->
 
 ## Возможности
