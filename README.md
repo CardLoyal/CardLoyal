@@ -10,6 +10,12 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/Kopchan/CardLoyal/releases/latest"><img src="docs/badges/github.png" alt="Get it on GitHub" height="64"></a>
+  &nbsp;&nbsp;
+  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22ru.kopchan.cardloyal%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FKopchan%2FCardLoyal%22%2C%22author%22%3A%22Kopchan%22%2C%22name%22%3A%22CardLoyal%22%7D"><img src="docs/badges/obtainium.png" alt="Get it on Obtainium" height="64"></a>
+</p>
+
+<p align="center">
   <a href="https://github.com/Kopchan/CardLoyal/actions/workflows/tests.yml"><img src="https://github.com/Kopchan/CardLoyal/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
   <a href="https://github.com/Kopchan/CardLoyal/actions/workflows/release.yml"><img src="https://github.com/Kopchan/CardLoyal/actions/workflows/release.yml/badge.svg" alt="Release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
@@ -44,6 +50,19 @@
 
 [Все файлы релиза, включая SHA256SUMS.txt](https://github.com/Kopchan/CardLoyal/releases/tag/v1.0.0)
 <!-- latest-release:end -->
+
+### Obtainium
+
+[Obtainium](https://github.com/ImranR98/Obtainium) устанавливает APK прямо из
+GitHub Releases и следит за обновлениями.
+
+[Добавить CardLoyal в Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22ru.kopchan.cardloyal%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FKopchan%2FCardLoyal%22%2C%22author%22%3A%22Kopchan%22%2C%22name%22%3A%22CardLoyal%22%7D)
+
+Прямая ссылка для установленного Obtainium:
+`obtainium://add/https://github.com/Kopchan/CardLoyal`
+
+Если ссылка не открывается, нажмите в Obtainium «+» и вставьте
+`https://github.com/Kopchan/CardLoyal`.
 
 ## Возможности
 
