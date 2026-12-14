@@ -12,3 +12,10 @@
 .cxx
 .android-mcp/
 /TODO.md
+# Ключи и пароли подписи release-сборки
+/keystore.properties
+*.jks
+*.keystore
+# Python-кэш служебных скриптов CI
+__pycache__/
+*.pyc

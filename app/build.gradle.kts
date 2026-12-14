@@ -1,7 +1,29 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+// Параметры подписи release-сборки. Берутся из keystore.properties в корне
+// проекта (файл в .gitignore) или из переменных окружения — так CI подписывает
+// APK, не храня пароли в репозитории.
+// storeFile, storePassword, keyAlias, keyPassword.
+val keystorePropertiesText = providers.fileContents(
+    rootProject.layout.projectDirectory.file("keystore.properties"),
+).asText.orNull
+val keystoreProperties = Properties().apply {
+    keystorePropertiesText?.let { load(it.reader()) }
+}
+
+fun signingValue(property: String, environment: String): String? =
+    providers.environmentVariable(environment).orNull
+        ?: keystoreProperties.getProperty(property)
+
+val releaseStorePath = signingValue("storeFile", "CARDLOYAL_KEYSTORE_FILE")
+val releaseStorePassword = signingValue("storePassword", "CARDLOYAL_KEYSTORE_PASSWORD")
+val releaseKeyAlias = signingValue("keyAlias", "CARDLOYAL_KEY_ALIAS")
+val releaseKeyPassword = signingValue("keyPassword", "CARDLOYAL_KEY_PASSWORD")
 
 android {
     namespace = "ru.kopchan.cardloyal"
@@ -14,7 +36,38 @@ android {
         minSdk = 24
         targetSdk = 37
         versionCode = 1
-        versionName = "1.0"
+        versionName = "1.0.0"
+    }
+
+    // Универсальный APK + отдельные APK под каждую ABI (ML Kit содержит
+    // нативные библиотеки, поэтому «тонкие» сборки заметно меньше).
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            isUniversalApk = true
+        }
+    }
+
+    signingConfigs {
+        val storePath = releaseStorePath
+        if (!storePath.isNullOrBlank()) {
+            create("release") {
+                storeFile = rootProject.file(storePath)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword ?: releaseStorePassword
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = false
+            isShrinkResources = false
+            signingConfigs.findByName("release")?.let { signingConfig = it }
+        }
     }
 
     compileOptions {

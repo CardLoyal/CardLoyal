@@ -9,6 +9,12 @@
   Отсканируйте код один раз — и карта всегда будет под рукой.
 </p>
 
+<p align="center">
+  <a href="https://github.com/Kopchan/CardLoyal/actions/workflows/tests.yml"><img src="https://github.com/Kopchan/CardLoyal/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
+  <a href="https://github.com/Kopchan/CardLoyal/actions/workflows/release.yml"><img src="https://github.com/Kopchan/CardLoyal/actions/workflows/release.yml/badge.svg" alt="Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
+</p>
+
 ---
 
 **CardLoyal** — Android-приложение для хранения карт лояльности магазинов.
@@ -17,22 +23,191 @@
 покажет его крупным планом, когда понадобится. Список сортируется по частоте
 использования, так что самые любимые магазины — всегда наверху.
 
-- 📷 **Добавление карты** — сканирование камерой штрих- и QR- кодов через камеру.
+## Экранные снимки
+
+| Список карт | Показ на кассе | Редактирование |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/home.png" width="240" alt="Список карт"> | <img src="docs/screenshots/show-card.png" width="240" alt="Показ QR-кода"> | <img src="docs/screenshots/edit-card.png" width="240" alt="Редактирование карты"> |
+
+## Скачать
+
+<!-- latest-release:start -->
+Релизов пока нет. После первого запуска workflow **Release** здесь появится
+таблица для скачивания последней версии.
+<!-- latest-release:end -->
+
+## Возможности
+
+- 📷 **Добавление карты** — сканирование камерой штрих- и QR-кодов.
 - 🎨 **Удобный список** — карточки на автоматически тёмной/белой теме в два
   столбца, каждая в выбранном вами цвете, отсортированные по числу использований.
 - 💳 **Показ на кассе** — тап по карте показывает крупный штрих-/QR-код
-  на цветном фоне и выкручивает яркость экрана на максимум, чтобы код гарантированно считался.
+  на цветном фоне и выкручивает яркость экрана на максимум, чтобы код
+  гарантированно считался.
+- 🧩 **Группы** — карты можно раскладывать по категориям и фильтровать списком
+  капсул; порядок групп — по количеству карт и дате создания.
+- 🔍 **Точный QR** — при сканировании сохраняются версия, уровень коррекции
+  ошибок, маска и режим QR, поэтому код воспроизводится так же, как в оригинале.
+- 🔒 **Без интернета** — приложение не запрашивает доступ к сети: карты хранятся
+  только на устройстве.
 
 ## Сборка
 
-Требования: JDK 17+, Android SDK (compileSdk 37). Gradle скачивается автоматически (wrapper).
+### Требования
+
+- JDK 17+;
+- Android SDK: платформа `android-37.0`, build-tools `36.0.0`;
+- Gradle скачивается автоматически (wrapper).
+
+### Debug-сборка (для разработки)
 
 ```bash
-# Сборка debug-APK
 ./gradlew assembleDebug
 ```
 
-Готовый APK: `app/build/outputs/apk/debug/app-debug.apk`
+Готовые APK: `app/build/outputs/apk/debug/` — `app-universal-debug.apk` и
+отдельные сборки под ABI (`app-arm64-v8a-debug.apk` и т. д.).
+
+### Продакшен-сборка (release)
+
+Release-сборка должна быть подписана. Ключ и пароли **не хранятся в
+репозитории**: `keystore.properties` и файлы `*.jks` / `*.keystore` добавлены
+в `.gitignore`.
+
+#### 1. Создать ключ подписи (один раз)
+
+```bash
+keytool -genkeypair -v \
+  -keystore release.keystore \
+  -alias cardloyal \
+  -keyalg RSA -keysize 4096 -validity 10000
+```
+
+Храните `release.keystore` и пароли в надёжном месте: обновления приложения
+должны быть подписаны тем же ключом, иначе Android не установит их поверх
+старой версии.
+
+#### 2. Указать параметры подписи
+
+Создайте в корне проекта файл `keystore.properties`:
+
+```properties
+storeFile=release.keystore
+storePassword=ваш_пароль_хранилища
+keyAlias=cardloyal
+keyPassword=ваш_пароль_ключа
+```
+
+`storeFile` — путь относительно корня проекта или абсолютный. В `properties`
+используйте прямые слэши (`C:/keys/release.keystore`), обратный слэш там
+является экранирующим символом.
+
+Вместо файла можно задать переменные окружения:
+`CARDLOYAL_KEYSTORE_FILE`, `CARDLOYAL_KEYSTORE_PASSWORD`,
+`CARDLOYAL_KEY_ALIAS`, `CARDLOYAL_KEY_PASSWORD`.
+
+#### 3. Собрать APK
+
+```bash
+./gradlew clean testDebugUnitTest lintDebug assembleRelease
+```
+
+Результат в `app/build/outputs/apk/release/`:
+
+- `app-universal-release.apk` — универсальный APK для любого устройства;
+- `app-arm64-v8a-release.apk`, `app-armeabi-v7a-release.apk`,
+  `app-x86-release.apk`, `app-x86_64-release.apk` — сборки под конкретную ABI
+  (меньше размером).
+
+Если параметры подписи не заданы, Gradle соберёт неподписанный APK. Такой
+файл нельзя установить на устройство и нельзя публиковать.
+
+#### 4. Проверить подпись
+
+```bash
+# apksigner лежит в Android SDK: build-tools/<версия>/apksigner
+apksigner verify --print-certs app/build/outputs/apk/release/app-universal-release.apk
+```
+
+## Релизы через GitHub Actions
+
+Workflow **Release** запускается вручную из ветки `main` и делает следующее:
+
+1. проверяет, что `versionName` выше последнего тега `v*`, а `versionCode` —
+   больше, чем в прошлом релизе;
+2. прогоняет юнит-тесты и lint;
+3. собирает подписанные универсальный APK и APK под каждую ABI;
+4. создаёт build provenance attestation для каждого APK;
+5. создаёт тег `v<versionName>` и GitHub Release с APK, `SHA256SUMS.txt` и
+   ссылкой на полный diff коммитов;
+6. обновляет в README таблицу «Скачать» ссылками на файлы этого релиза и
+   коммитит изменение в `main`.
+
+Файлы в релизе содержат версию: `CardLoyal-<версия>-universal.apk`,
+`CardLoyal-<версия>-arm64-v8a.apk`, `CardLoyal-<версия>-armeabi-v7a.apk`,
+`CardLoyal-<версия>-x86_64.apk`, `CardLoyal-<версия>-x86.apk`. Таблица в
+разделе «Скачать» всегда обновляется на файлы последнего релиза.
+
+### Настройка секретов
+
+```bash
+# keystore в base64 (Linux/macOS)
+base64 -w0 release.keystore | gh secret set RELEASE_KEYSTORE_BASE64
+
+# Windows PowerShell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("release.keystore")) | gh secret set RELEASE_KEYSTORE_BASE64
+
+gh secret set RELEASE_KEY_ALIAS --body cardloyal
+```
+
+Пароль можно не хранить в секретах, а вводить при каждом запуске: в диалоге
+запуска workflow есть поля `keystore_password` и `key_password`. Если поля
+пустые, используются секреты `RELEASE_KEYSTORE_PASSWORD` и
+`RELEASE_KEY_PASSWORD`.
+
+> Внимание: значение, введённое в поле `workflow_dispatch`, попадает в
+> метаданные запуска. Для публичного репозитория безопаснее хранить пароль в
+> секрете `RELEASE_KEYSTORE_PASSWORD` — workflow возьмёт его автоматически.
+
+### Как выпустить версию
+
+1. Поднимите `versionCode` и `versionName` в `app/build.gradle.kts`
+   (например, `1.0.1` / `2`).
+2. Закоммитьте изменения в `main`.
+3. Откройте **Actions → Release → Run workflow**, выберите `main` и запустите.
+4. Дождитесь создания тега и релиза.
+
+Проверка аттестации скачанного APK:
+
+```bash
+gh attestation verify CardLoyal-1.0.0-universal.apk --repo Kopchan/CardLoyal
+```
+
+## Известные ограничения
+
+- **QR без сетки.** Версия, ECC и маска определяются по сетке модулей,
+  которую находит ZXing. Если код снят под очень сильным углом, смазан или
+  сильно бликует, ZXing может не найти сетку — тогда ML Kit всё равно прочитает
+  текст, карта сохранится и будет работать, но без подписи `v…-ec…-m…` и без
+  пиксельно точного воспроизведения оригинала.
+- **Проприетарные QR.** Нестандартные коды (например, «Магнит») собираются из
+  декодированных кодовых слов; если производитель использует нестандартную
+  структуру, часть модулей может отличаться от оригинала.
+- **Только сканирование.** Код нельзя ввести вручную: карта добавляется
+  камерой. При отсутствии камеры или разрешения добавить карту нельзя.
+- **Локальное хранение.** Карты лежат в `SharedPreferences` в открытом виде
+  (JSON) и не шифруются. Включён `allowBackup`, поэтому Android может включить
+  их в системный бэкап. Облачной синхронизации и экспорта нет.
+- **Только русский язык и портретная ориентация.** Интерфейс не
+  локализован, экран зафиксирован в портретном режиме.
+- **Размер APK.** Универсальная сборка — около 39 МБ, потому что ML Kit
+  включает нативные библиотеки и модель распознавания. Отдельные ABI-сборки
+  меньше (22–25 МБ).
+- **Нет автообновления.** Приложение не проверяет новые версии: обновления
+  устанавливаются вручную из GitHub Releases.
+- **Ключ подписи.** Обновления должны быть подписаны тем же ключом. Потеря
+  `release.keystore` сделает невозможной установку обновлений поверх текущей
+  версии.
 
 ## Разработка
 
@@ -46,8 +221,17 @@
   ./gradlew installDebug
   ```
 
-При первом запуске приложение запросит доступ к камере — он нужен только для сканирования.
-Тёмная тема включается автоматически по системной настройке.
+При первом запуске приложение запросит доступ к камере — он нужен только для
+сканирования. Тёмная тема включается автоматически по системной настройке.
+
+### Тесты и проверки
+
+```bash
+./gradlew testDebugUnitTest   # юнит-тесты анализатора QR
+./gradlew lintDebug           # Android Lint
+```
+
+Workflow **Tests** запускается на каждый push и pull request в `main`.
 
 ### Структура проекта
 
@@ -57,22 +241,39 @@ cardloyal/
 ├── build.gradle.kts                 # Корневой Gradle-скрипт
 ├── settings.gradle.kts              # Модули и репозитории
 ├── gradle/wrapper/                  # Gradle Wrapper
+├── docs/screenshots/                # Скриншоты для README
+├── .github/workflows/               # CI: тесты и релиз
+├── thirdparty/chiptextfield/        # Форк ChipTextField (Apache 2.0)
 └── app/
-    ├── build.gradle.kts             # Зависимости: Compose, CameraX, ML Kit, ZXing
-    └── src/main/
-        ├── AndroidManifest.xml      # Разрешение CAMERA, иконки, точка входа
-        ├── java/ru/kopchan/cardloyal/
-        │   ├── MainActivity.kt      # Точка входа и состояния экранов/диалогов
-        │   ├── HomeScreen.kt        # Сетка карточек (2 колонки) + FAB сканирования
-        │   ├── ScanScreen.kt        # Камера, ML Kit, отсев кодов вне рамки
-        │   ├── AddCardDialog.kt     # Диалог новой карты: название + цвет
-        │   ├── ShowCardDialog.kt    # Показ кода на кассе + макс. яркость
-        │   ├── Card.kt              # Модель карты, палитра, контрастный текст
-        │   ├── CardStore.kt         # Хранение списка (SharedPreferences + JSON)
-        │   └── CodeRenderer.kt      # Генерация bitmap кода через ZXing
-        └── res/                     # Тема (светлая/тёмная), строки, иконки
+    ├── build.gradle.kts             # Зависимости, версия, подпись, ABI-сплиты
+    └── src/
+        ├── main/
+        │   ├── AndroidManifest.xml  # Разрешение CAMERA, иконки, точка входа
+        │   ├── java/ru/kopchan/cardloyal/
+        │   │   ├── MainActivity.kt  # Точка входа и состояния экранов/диалогов
+        │   │   ├── HomeScreen.kt    # Сетка карточек (2 колонки) + FAB сканирования
+        │   │   ├── ScanScreen.kt    # Камера, ML Kit, отсев кодов вне рамки
+        │   │   ├── QrAnalyzer.kt    # Версия/ECC/маска/режим QR, правки
+        │   │   ├── AddCardDialog.kt # Диалог новой карты: название, цвет, группы
+        │   │   ├── ShowCardDialog.kt# Показ кода на кассе + макс. яркость
+        │   │   ├── Card.kt          # Модель карты, палитра, контрастный текст
+        │   │   ├── CardStore.kt     # Хранение списка (SharedPreferences + JSON)
+        │   │   └── CodeRenderer.kt  # Генерация bitmap кода через ZXing
+        │   └── res/                 # Тема (светлая/тёмная), строки, иконки, шрифты
+        └── test/java/ru/kopchan/cardloyal/
+            └── QrAnalyzerTest.kt    # Юнит-тесты анализатора QR
 ```
 
 ### Стек
 
-Jetpack Compose · Material 3 · CameraX · ML Kit Barcode Scanning · ZXing · SharedPreferences
+Jetpack Compose · Material 3 · CameraX · ML Kit Barcode Scanning · ZXing ·
+SharedPreferences
+
+## Лицензия
+
+Исходный код CardLoyal распространяется по лицензии [MIT](LICENSE).
+
+Модуль `thirdparty/chiptextfield` — форк библиотеки
+[ChipTextField](https://github.com/dokar3/ChipTextField) под Apache License 2.0;
+текст лицензии и NOTICE находятся в каталоге модуля. Шрифт JetBrains Mono
+распространяется по SIL Open Font License 1.1 (текст — в `app/src/main/assets/fonts`).

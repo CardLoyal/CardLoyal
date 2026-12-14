@@ -1,0 +1,234 @@
+name: Release
+
+# Ручной запуск из main. Workflow проверяет, что версия поднята относительно
+# последнего тега, прогоняет тесты, собирает подписанные APK, создаёт
+# аттестации, тег и GitHub Release с файлами.
+on:
+  workflow_dispatch:
+    inputs:
+      keystore_password:
+        description: 'Пароль хранилища ключей. Пусто — взять из секрета RELEASE_KEYSTORE_PASSWORD.'
+        required: false
+        type: string
+      key_password:
+        description: 'Пароль ключа. Пусто — как пароль хранилища.'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Подписанный релиз
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    env:
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Установить платформу Android 37
+        run: |
+          sdkmanager --install "platform-tools" "platforms;android-37.0" "build-tools;36.0.0"
+          yes | sdkmanager --licenses > /dev/null || true
+
+      - name: Проверить версию и ветку
+        id: version
+        run: bash .github/scripts/check-version.sh
+
+      - name: Проверить, что релиз ещё не создан
+        run: |
+          TAG="${{ steps.version.outputs.tag }}"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "::error::Релиз $TAG уже существует. Поднимите версию."
+            exit 1
+          fi
+
+      - name: Проверить секреты подписи
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ inputs.keystore_password || secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS || 'cardloyal' }}
+        run: |
+          if [ -z "$RELEASE_KEYSTORE_BASE64" ]; then
+            echo "::error::Не задан секрет RELEASE_KEYSTORE_BASE64 (keystore в base64)."
+            exit 1
+          fi
+          if [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::Не задан пароль хранилища ключей (поле ввода или секрет RELEASE_KEYSTORE_PASSWORD)."
+            exit 1
+          fi
+          if [ -z "$KEY_ALIAS" ]; then
+            echo "::error::Не задан секрет RELEASE_KEY_ALIAS (alias ключа)."
+            exit 1
+          fi
+
+      - name: Подготовить keystore
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ inputs.keystore_password || secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS || 'cardloyal' }}
+        run: |
+          echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+          keytool -list -keystore "$RUNNER_TEMP/release.keystore" \
+            -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" > /dev/null
+
+      - name: Тесты, lint и подписанная сборка
+        env:
+          CARDLOYAL_KEYSTORE_FILE: ${{ runner.temp }}/release.keystore
+          CARDLOYAL_KEYSTORE_PASSWORD: ${{ inputs.keystore_password || secrets.RELEASE_KEYSTORE_PASSWORD }}
+          CARDLOYAL_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS || 'cardloyal' }}
+          CARDLOYAL_KEY_PASSWORD: ${{ inputs.key_password || secrets.RELEASE_KEY_PASSWORD || inputs.keystore_password || secrets.RELEASE_KEYSTORE_PASSWORD }}
+        run: ./gradlew clean testDebugUnitTest lintDebug assembleRelease --stacktrace --no-configuration-cache
+
+      - name: Собрать файлы релиза и проверить подпись
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.version.outputs.version_name }}"
+          mkdir -p dist
+
+          for apk in app/build/outputs/apk/release/*.apk; do
+            name="$(basename "$apk")"
+            case "$name" in
+              app-universal-release.apk) flavor="universal" ;;
+              app-*-release.apk) flavor="${name#app-}"; flavor="${flavor%-release.apk}" ;;
+              *) continue ;;
+            esac
+            cp "$apk" "dist/CardLoyal-${VERSION}-${flavor}.apk"
+          done
+
+          test -f "dist/CardLoyal-${VERSION}-universal.apk"
+          count="$(find dist -name 'CardLoyal-*.apk' | wc -l)"
+          if [ "$count" -lt 2 ]; then
+            echo "::error::Ожидался универсальный APK и APK под ABI, найдено: $count"
+            exit 1
+          fi
+
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n1)"
+          for apk in dist/*.apk; do
+            "$APKSIGNER" verify --print-certs "$apk" > /dev/null
+            echo "Подпись OK: $apk"
+          done
+
+          (cd dist && sha256sum ./*.apk > SHA256SUMS.txt)
+          ls -lh dist
+
+      - name: Аттестация сборки (build provenance)
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: 'dist/*.apk'
+
+      - name: Создать тег
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.version.outputs.tag }}"
+          VERSION="${{ steps.version.outputs.version_name }}"
+          if ! git rev-parse -q --verify "refs/tags/$TAG" > /dev/null; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$TAG" -m "CardLoyal $VERSION"
+            git push origin "$TAG"
+          fi
+
+      - name: Создать GitHub Release
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.version.outputs.tag }}"
+          VERSION="${{ steps.version.outputs.version_name }}"
+          PREV="${{ steps.version.outputs.latest_tag }}"
+
+          if [ -n "$PREV" ]; then
+            COMPARE="https://github.com/${GITHUB_REPOSITORY}/compare/${PREV}...${TAG}"
+            RANGE="${PREV}..${TAG}"
+          else
+            COMPARE="https://github.com/${GITHUB_REPOSITORY}/commits/${TAG}"
+            RANGE="${TAG}"
+          fi
+
+          {
+            echo "## CardLoyal ${VERSION}"
+            echo
+            echo "Универсальный APK — \`CardLoyal-${VERSION}-universal.apk\`."
+            echo "Отдельные сборки под ABI: arm64-v8a, armeabi-v7a, x86, x86_64."
+            echo
+            echo "Для каждого APK создана build provenance attestation. Проверка:"
+            echo
+            echo '```bash'
+            echo "gh attestation verify CardLoyal-${VERSION}-universal.apk --repo ${GITHUB_REPOSITORY}"
+            echo '```'
+            echo
+            echo "### Изменения"
+            echo
+            git log --no-merges --pretty=format:'- %s' "$RANGE"
+            echo
+            echo
+            echo "**Полный список изменений:** ${COMPARE}"
+          } > release-notes.md
+
+          gh release create "$TAG" dist/*.apk dist/SHA256SUMS.txt \
+            --title "CardLoyal ${VERSION}" \
+            --notes-file release-notes.md \
+            --verify-tag
+
+      - name: Обновить таблицу скачивания в README
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.version.outputs.tag }}"
+          VERSION="${{ steps.version.outputs.version_name }}"
+
+          python3 .github/scripts/update-readme.py "$VERSION" "$TAG" "$GITHUB_REPOSITORY"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md
+          if git diff --cached --quiet; then
+            echo "README уже содержит ссылки на $TAG."
+            exit 0
+          fi
+
+          git commit -m "docs: ссылки на релиз $TAG [skip ci]"
+          for attempt in 1 2 3; do
+            if git push origin HEAD:main; then
+              echo "README обновлён в main."
+              exit 0
+            fi
+            git pull --rebase origin main
+          done
+          echo "::error::Не удалось запушить обновлённый README."
+          exit 1
+
+      - name: Артефакты релиза
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-apks
+          path: |
+            dist/*.apk
+            dist/SHA256SUMS.txt
+          if-no-files-found: ignore
+          retention-days: 14
