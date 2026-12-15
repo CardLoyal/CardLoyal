@@ -13,6 +13,7 @@ import android.provider.DocumentsContract
 import android.util.Log
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import androidx.core.content.res.ResourcesCompat
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.min
@@ -98,7 +99,7 @@ object CardShare {
         val uris = ArrayList<Uri>(cards.size)
         cards.forEachIndexed { index, card ->
             val file = File(dir, names[index])
-            val bitmap = renderCardImage(card)
+            val bitmap = renderCardImage(context, card)
             try {
                 FileOutputStream(file).use { out ->
                     bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
@@ -136,7 +137,7 @@ object CardShare {
         val names = fileNames(cards)
         var saved = 0
         cards.forEachIndexed { index, card ->
-            val bitmap = renderCardImage(card)
+            val bitmap = renderCardImage(context, card)
             try {
                 val doc = createPngDocument(resolver, treeUri, names[index])
                 if (doc == null) {
@@ -234,12 +235,16 @@ object CardShare {
             .ifEmpty { "card" }
 
     /** Отрисовка карты в PNG: диалог на прозрачном фоне. */
-    fun renderCardImage(card: LoyaltyCard): Bitmap {
+    fun renderCardImage(context: Context, card: LoyaltyCard): Bitmap {
         val codeBitmap = CodeRenderer.render(card.code, card.format, card.qr)
         try {
             val width = IMAGE_WIDTH
             val contentWidth = width - OUTER_PADDING * 2
             val fg = textColorFor(card.colorArgb)
+            // Тот же JetBrains Mono, что в диалоге показа: у нуля точка внутри,
+            // поэтому 0 не путается с O.
+            val monoTypeface = ResourcesCompat.getFont(context, R.font.jetbrains_mono_bold)
+                ?: Typeface.MONOSPACE
 
             val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 textSize = 52f
@@ -251,56 +256,76 @@ object CardShare {
             val titleLineHeight = 62f
 
             val rawPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                textSize = 26f
-                typeface = Typeface.MONOSPACE
+                textSize = 36f
+                typeface = monoTypeface
+                textAlign = Paint.Align.CENTER
+                color = fg
+            }
+            val rawLineHeight = 46f
+            // Код-запасной вариант внутри белой плашки — тёмным по белому.
+            val codeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = 30f
+                typeface = monoTypeface
                 textAlign = Paint.Align.CENTER
                 color = 0xFF000000.toInt()
             }
-            val rawLineHeight = 34f
 
-            val codePadding = 16f
+            val isQrCode = card.format == "QR_CODE"
+            var codePaddingX = 40f
+            var codePaddingY = 40f
+            var codePanelWidth = contentWidth
             var codeDrawWidth = 0f
             var codeDrawHeight = 0f
             var codeLines = emptyList<String>()
             if (codeBitmap != null) {
-                val scale = min(
-                    contentWidth / codeBitmap.width,
-                    contentWidth / codeBitmap.height,
-                )
-                codeDrawWidth = codeBitmap.width * scale
-                codeDrawHeight = codeBitmap.height * scale
+                if (isQrCode) {
+                    // QR занимает ~2/3 ширины, а белая подложка — сам код плюс
+                    // тихая зона в 1 модуль; модуль тем крупнее, чем ниже версия.
+                    val qrSize = contentWidth * 0.66f
+                    val dimension = card.qr?.dimension ?: 21
+                    val padding = qrSize / dimension
+                    codePaddingX = padding
+                    codePaddingY = padding
+                    codeDrawWidth = qrSize
+                    codeDrawHeight = qrSize
+                    codePanelWidth = qrSize + padding * 2
+                } else {
+                    // Штрих-коду полосы по бокам нужны заметно шире, чем сверху.
+                    codePaddingX = 120f
+                    codePaddingY = 40f
+                    val availableWidth = contentWidth - codePaddingX * 2
+                    val availableHeight = contentWidth - codePaddingY * 2
+                    val scale = min(
+                        availableWidth / codeBitmap.width,
+                        availableHeight / codeBitmap.height,
+                    )
+                    codeDrawWidth = codeBitmap.width * scale
+                    codeDrawHeight = codeBitmap.height * scale
+                }
             } else {
-                codeLines = wrapText(card.code, rawPaint, contentWidth - 40f, 6)
+                codeLines = wrapText(card.code, codeTextPaint, contentWidth - 40f, 6)
                 codeDrawHeight = codeLines.size * rawLineHeight + 8f
             }
-            val codeBoxHeight = codeDrawHeight + codePadding * 2
+            val codeBoxHeight = codeDrawHeight + codePaddingY * 2
 
             val rawLines = if (codeBitmap != null) {
-                wrapText(card.code, rawPaint, contentWidth - 40f, 3)
+                wrapText(card.code, rawPaint, contentWidth - 40f, 2)
             } else {
                 emptyList()
             }
-            val rawBoxHeight = if (rawLines.isEmpty()) 0f else rawLines.size * rawLineHeight + 24f
+            val rawBoxHeight = if (rawLines.isEmpty()) 0f else rawLines.size * rawLineHeight
+            val rawGap = 36f
+            val rawBlockHeight = if (rawLines.isEmpty()) 0f else rawGap + rawBoxHeight
 
-            val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                textSize = 28f
-                textAlign = Paint.Align.CENTER
-                color = fg
-                alpha = 219 // 0.85, как в диалоге показа
-            }
-            val usagePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                textSize = 28f
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                textAlign = Paint.Align.CENTER
-                color = fg
-            }
-
-            val height = OUTER_PADDING +
-                    titleLines.size * titleLineHeight + 28f +
+            // Белая плашка кода — по центру карточки по вертикали: снизу
+            // остаётся место под RAW-значение, поэтому нижнее поле меньше
+            // верхнего (в котором лежит заголовок) ровно на высоту RAW.
+            val titleBlock = titleLines.size * titleLineHeight + 28f
+            val verticalFrame = OUTER_PADDING + titleBlock
+            val height = verticalFrame +
                     codeBoxHeight +
-                    (if (rawLines.isEmpty()) 0f else 12f + rawBoxHeight) +
-                    28f + 36f + 4f + 36f +
-                    OUTER_PADDING
+                    rawBlockHeight +
+                    (verticalFrame - rawBlockHeight).coerceAtLeast(OUTER_PADDING)
 
             val bitmap = Bitmap.createBitmap(
                 width.toInt(),
@@ -323,10 +348,11 @@ object CardShare {
             y += 28f
 
             val white = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt() }
+            val codeBoxLeft = (width - codePanelWidth) / 2f
             canvas.drawRoundRect(
-                OUTER_PADDING,
+                codeBoxLeft,
                 y,
-                width - OUTER_PADDING,
+                codeBoxLeft + codePanelWidth,
                 y + codeBoxHeight,
                 CODE_BOX_RADIUS,
                 CODE_BOX_RADIUS,
@@ -342,29 +368,21 @@ object CardShare {
                     null,
                 )
             } else {
-                val metrics = rawPaint.fontMetrics
-                var lineY = y + codePadding + (rawLineHeight - (metrics.descent - metrics.ascent)) / 2f -
+                val metrics = codeTextPaint.fontMetrics
+                var lineY = y + codePaddingY + (rawLineHeight - (metrics.descent - metrics.ascent)) / 2f -
                         metrics.ascent
                 codeLines.forEach { line ->
-                    canvas.drawText(line, width / 2f, lineY, rawPaint)
+                    canvas.drawText(line, width / 2f, lineY, codeTextPaint)
                     lineY += rawLineHeight
                 }
             }
             y += codeBoxHeight
 
             if (rawLines.isNotEmpty()) {
-                y += 12f
-                canvas.drawRoundRect(
-                    OUTER_PADDING,
-                    y,
-                    width - OUTER_PADDING,
-                    y + rawBoxHeight,
-                    CODE_BOX_RADIUS,
-                    CODE_BOX_RADIUS,
-                    white,
-                )
+                y += 36f
+                // Без белой подложки: значение печатается по цвету карты.
                 val metrics = rawPaint.fontMetrics
-                var lineY = y + 12f +
+                var lineY = y +
                         (rawLineHeight - (metrics.descent - metrics.ascent)) / 2f -
                         metrics.ascent
                 rawLines.forEach { line ->
@@ -373,11 +391,6 @@ object CardShare {
                 }
                 y += rawBoxHeight
             }
-
-            y += 28f
-            canvas.drawText("Покажите код кассиру", width / 2f, y + 28f, footerPaint)
-            y += 36f + 4f
-            canvas.drawText("Использований: ${card.usageCount}", width / 2f, y + 28f, usagePaint)
 
             return bitmap
         } finally {
