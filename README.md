@@ -191,6 +191,18 @@ Workflow **Release** запускается автоматически посл�
 Если версия не изменилась, тяжёлая сборка не запускается. Если сборка упала и
 тег ещё не создан, следующий push с той же версией повторит попытку.
 
+### Ручной бамп версии
+
+Actions → **Bump & Release** → **Run workflow**:
+
+- `bump` — `patch` / `minor` / `major` (по умолчанию `patch`);
+- `version` — явная `X.Y.Z`, переопределяет `bump`;
+- `dry_run` — показать новую версию без коммита и Release.
+
+Workflow поднимает `versionCode`/`versionName`, коммитит `release: X.Y.Z`
+в `main` и запускает **Release**. Это единственный автоматический коммит в
+`main` без PR; обычный путь — бамп версии в PR.
+
 Файлы в релизе содержат версию: `CardLoyal-<версия>-universal.apk`,
 `CardLoyal-<версия>-arm64-v8a.apk`, `CardLoyal-<версия>-armeabi-v7a.apk`,
 `CardLoyal-<версия>-x86_64.apk`, `CardLoyal-<версия>-x86.apk`. Таблица в
