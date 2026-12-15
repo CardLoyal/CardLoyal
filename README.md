@@ -39,17 +39,17 @@
 ## Скачать
 
 <!-- latest-release:start -->
-**Последняя версия: [1.2.0](https://github.com/CardLoyal/CardLoyal/releases/tag/v1.2.0)**
+**Последняя версия: [1.3.0](https://github.com/CardLoyal/CardLoyal/releases/tag/v1.3.0)**
 
 | Сборка | Для чего | APK |
 |---|---|---|
-| Универсальная | любое устройство | [CardLoyal-1.2.0-universal.apk](https://github.com/CardLoyal/CardLoyal/releases/download/v1.2.0/CardLoyal-1.2.0-universal.apk) |
-| ARM64 | большинство современных телефонов | [CardLoyal-1.2.0-arm64-v8a.apk](https://github.com/CardLoyal/CardLoyal/releases/download/v1.2.0/CardLoyal-1.2.0-arm64-v8a.apk) |
-| ARMv7 | старые 32-битные телефоны | [CardLoyal-1.2.0-armeabi-v7a.apk](https://github.com/CardLoyal/CardLoyal/releases/download/v1.2.0/CardLoyal-1.2.0-armeabi-v7a.apk) |
-| x86_64 | эмуляторы и планшеты x86_64 | [CardLoyal-1.2.0-x86_64.apk](https://github.com/CardLoyal/CardLoyal/releases/download/v1.2.0/CardLoyal-1.2.0-x86_64.apk) |
-| x86 | старые эмуляторы x86 | [CardLoyal-1.2.0-x86.apk](https://github.com/CardLoyal/CardLoyal/releases/download/v1.2.0/CardLoyal-1.2.0-x86.apk) |
+| Универсальная | любое устройство | [CardLoyal-1.3.0-universal.apk](https://github.com/CardLoyal/CardLoyal/releases/download/v1.3.0/CardLoyal-1.3.0-universal.apk) |
+| ARM64 | большинство современных телефонов | [CardLoyal-1.3.0-arm64-v8a.apk](https://github.com/CardLoyal/CardLoyal/releases/download/v1.3.0/CardLoyal-1.3.0-arm64-v8a.apk) |
+| ARMv7 | старые 32-битные телефоны | [CardLoyal-1.3.0-armeabi-v7a.apk](https://github.com/CardLoyal/CardLoyal/releases/download/v1.3.0/CardLoyal-1.3.0-armeabi-v7a.apk) |
+| x86_64 | эмуляторы и планшеты x86_64 | [CardLoyal-1.3.0-x86_64.apk](https://github.com/CardLoyal/CardLoyal/releases/download/v1.3.0/CardLoyal-1.3.0-x86_64.apk) |
+| x86 | старые эмуляторы x86 | [CardLoyal-1.3.0-x86.apk](https://github.com/CardLoyal/CardLoyal/releases/download/v1.3.0/CardLoyal-1.3.0-x86.apk) |
 
-[Все файлы релиза, включая SHA256SUMS.txt](https://github.com/CardLoyal/CardLoyal/releases/tag/v1.2.0)
+[Все файлы релиза, включая SHA256SUMS.txt](https://github.com/CardLoyal/CardLoyal/releases/tag/v1.3.0)
 <!-- latest-release:end -->
 
 ### Obtainium
