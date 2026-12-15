@@ -214,13 +214,16 @@ jobs:
             echo
             echo "**Полный список изменений:** ${COMPARE}"
             echo
-            echo "### Аттестация сборки"
+            echo "<details>"
+            echo "<summary>Аттестация сборки</summary>"
             echo
             echo "Для каждого APK создана build provenance attestation. Проверка:"
             echo
             echo '```bash'
             echo "gh attestation verify CardLoyal-${VERSION}-universal.apk --repo ${GITHUB_REPOSITORY}"
             echo '```'
+            echo
+            echo "</details>"
           } > release-notes.md
 
           gh release create "$TAG" dist/*.apk dist/SHA256SUMS.txt \
