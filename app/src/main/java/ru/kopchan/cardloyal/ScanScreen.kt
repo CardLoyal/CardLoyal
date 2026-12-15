@@ -1,10 +1,17 @@
 package ru.kopchan.cardloyal
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.graphics.Rect
+import android.net.Uri
+import android.os.Build
 import android.util.Size
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
@@ -21,6 +28,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -29,7 +37,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -51,15 +62,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
+import com.google.mlkit.vision.barcode.BarcodeScanner
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 /**
  * Экран сканера: CameraX-превью + ML Kit. Принимаются только коды, центр
@@ -80,18 +96,54 @@ fun ScanScreen(
                 PackageManager.PERMISSION_GRANTED
         )
     }
+    var galleryError by remember { mutableStateOf<String?>(null) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { granted -> hasPermission = granted }
-
-    if (!hasPermission) {
-        PermissionRequest(onRequest = { permissionLauncher.launch(Manifest.permission.CAMERA) })
-        return
+    ) { granted ->
+        hasPermission = granted
+        if (granted) galleryError = null
     }
 
-    val cameraProviderFuture = remember { ProcessCameraProvider.getInstance(context) }
-    var previewView by remember { mutableStateOf<PreviewView?>(null) }
     val handled = remember { AtomicBoolean(false) }
+    val scanner = remember { BarcodeScanning.getClient() }
+    var galleryBusy by remember { mutableStateOf(false) }
+    var pickedUri by remember { mutableStateOf<Uri?>(null) }
+    val galleryLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri == null) {
+            galleryBusy = false
+            handled.set(false)
+        } else {
+            galleryBusy = true
+            pickedUri = uri
+        }
+    }
+
+    // Сканер общий для камеры и галереи; живёт, пока открыт экран.
+    DisposableEffect(scanner) {
+        onDispose { scanner.close() }
+    }
+
+    // Разбор выбранного изображения — вне главного потока.
+    LaunchedEffect(pickedUri) {
+        val uri = pickedUri ?: return@LaunchedEffect
+        galleryBusy = true
+        galleryError = null
+        val result = runCatching {
+            withContext(Dispatchers.IO) { analyzeGalleryImage(context, uri, scanner) }
+        }
+        pickedUri = null
+        galleryBusy = false
+        val scanned = result.getOrNull()
+        if (scanned == null) {
+            galleryError = "Не удалось распознать код на изображении"
+            handled.set(false)
+        } else {
+            onDetected(scanned)
+        }
+    }
+
     // Сколько кадров уже пробовали разобрать как QR (для повторных попыток,
     // если кадр сэмплировался с шумом и матрица не читается).
     val qrAttempts = remember { AtomicInteger(0) }
@@ -102,65 +154,69 @@ fun ScanScreen(
     val framePxRef = remember { AtomicReference(IntSize.Zero) }
     val windowPxRef = remember { AtomicReference(IntSize.Zero) }
 
-    AndroidView(
-        factory = { ctx ->
-            PreviewView(ctx).apply {
-                scaleType = PreviewView.ScaleType.FILL_CENTER
-                previewView = this
+    if (hasPermission) {
+        val cameraProviderFuture = remember { ProcessCameraProvider.getInstance(context) }
+        var previewView by remember { mutableStateOf<PreviewView?>(null) }
+
+        AndroidView(
+            factory = { ctx ->
+                PreviewView(ctx).apply {
+                    scaleType = PreviewView.ScaleType.FILL_CENTER
+                    previewView = this
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        LaunchedEffect(Unit) {
+            val provider = suspendCancellableCoroutine { cont ->
+                cameraProviderFuture.addListener(
+                    { cont.resume(cameraProviderFuture.get()) },
+                    ContextCompat.getMainExecutor(context),
+                )
             }
-        },
-        modifier = Modifier.fillMaxSize(),
-    )
 
-    LaunchedEffect(Unit) {
-        val provider = suspendCancellableCoroutine { cont ->
-            cameraProviderFuture.addListener(
-                { cont.resume(cameraProviderFuture.get()) },
-                ContextCompat.getMainExecutor(context),
-            )
-        }
-
-        val scanner = BarcodeScanning.getClient()
-        val previewUseCase = Preview.Builder().build()
-        // Разрешение анализа повыше: для точного сэмплирования модулей QR
-        // нужно ~10+ пикселей на модуль (640×480 даёт вчетверо меньше).
-        val analysisUseCase = ImageAnalysis.Builder()
-            .setResolutionSelector(
-                ResolutionSelector.Builder()
-                    .setResolutionStrategy(
-                        ResolutionStrategy(
-                            Size(1920, 1080),
-                            ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
+            val previewUseCase = Preview.Builder().build()
+            // Разрешение анализа повыше: для точного сэмплирования модулей QR
+            // нужно ~10+ пикселей на модуль (640×480 даёт вчетверо меньше).
+            val analysisUseCase = ImageAnalysis.Builder()
+                .setResolutionSelector(
+                    ResolutionSelector.Builder()
+                        .setResolutionStrategy(
+                            ResolutionStrategy(
+                                Size(1920, 1080),
+                                ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
+                            )
                         )
-                    )
-                    .build()
-            )
-            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-            .build()
+                        .build()
+                )
+                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                .build()
 
-        analysisUseCase.setAnalyzer(ContextCompat.getMainExecutor(context)) { proxy ->
-            handleFrame(proxy, scanner, handled, qrAttempts, qrFrames, framePxRef, windowPxRef) { scanned ->
-                onDetected(scanned)
+            analysisUseCase.setAnalyzer(ContextCompat.getMainExecutor(context)) { proxy ->
+                handleFrame(proxy, scanner, handled, qrAttempts, qrFrames, framePxRef, windowPxRef) { scanned ->
+                    onDetected(scanned)
+                }
+            }
+
+            provider.unbindAll()
+            val view = previewView
+            if (view != null) {
+                provider.bindToLifecycle(
+                    lifecycleOwner,
+                    CameraSelector.DEFAULT_BACK_CAMERA,
+                    previewUseCase,
+                    analysisUseCase,
+                )
+                previewUseCase.setSurfaceProvider(view.surfaceProvider)
             }
         }
 
-        provider.unbindAll()
-        val view = previewView
-        if (view != null) {
-            provider.bindToLifecycle(
-                lifecycleOwner,
-                CameraSelector.DEFAULT_BACK_CAMERA,
-                previewUseCase,
-                analysisUseCase,
-            )
-            previewUseCase.setSurfaceProvider(view.surfaceProvider)
-        }
-    }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            runCatching {
-                if (cameraProviderFuture.isDone) cameraProviderFuture.get().unbindAll()
+        DisposableEffect(Unit) {
+            onDispose {
+                runCatching {
+                    if (cameraProviderFuture.isDone) cameraProviderFuture.get().unbindAll()
+                }
             }
         }
     }
@@ -170,7 +226,11 @@ fun ScanScreen(
             .fillMaxSize()
             .onGloballyPositioned { windowPxRef.set(it.size) },
     ) {
-        // Кнопка «назад» — ниже статус-бара
+        if (!hasPermission) {
+            PermissionRequest(onRequest = { permissionLauncher.launch(Manifest.permission.CAMERA) })
+        }
+        // Кнопка «назад» — ниже статус-бара; доступна всегда, в том числе
+        // без разрешения на камеру.
         IconButton(
             onClick = onBack,
             modifier = Modifier
@@ -186,26 +246,86 @@ fun ScanScreen(
                 tint = Color.White,
             )
         }
-        // Подсказка — ниже статус-бара
-        Text(
-            text = "Наведите камеру на штрих-код\nили QR-код карты",
-            color = Color.White,
-            textAlign = TextAlign.Center,
+        if (hasPermission) {
+            // Подсказка — ниже статус-бара
+            Text(
+                text = "Наведите камеру на код\nили выберите фото из галереи",
+                color = Color.White,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 24.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp),
+            )
+            // Рамка видоискателя
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(260.dp)
+                    .onGloballyPositioned { framePxRef.set(it.size) }
+                    .border(3.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(20.dp)),
+            )
+        }
+
+        galleryError?.let { message ->
+            Text(
+                text = message,
+                color = Color.White,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 88.dp, start = 24.dp, end = 24.dp)
+                    .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+        }
+
+        // Выбор из системной галереи. Работает без разрешения на камеру.
+        Button(
+            onClick = {
+                if (!galleryBusy) {
+                    galleryError = null
+                    // Останавливаем камеру, чтобы она не отправила код раньше.
+                    handled.set(true)
+                    galleryLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                }
+            },
+            enabled = !galleryBusy,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Color.Black.copy(alpha = 0.55f),
+                contentColor = Color.White,
+                disabledContainerColor = Color.Black.copy(alpha = 0.35f),
+                disabledContentColor = Color.White.copy(alpha = 0.7f),
+            ),
+            shape = RoundedCornerShape(50),
             modifier = Modifier
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .padding(top = 24.dp)
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp),
-        )
-        // Рамка видоискателя
-        Box(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .size(260.dp)
-                .onGloballyPositioned { framePxRef.set(it.size) }
-                .border(3.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(20.dp)),
-        )
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 24.dp),
+        ) {
+            if (galleryBusy) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    color = Color.White,
+                    strokeWidth = 2.dp,
+                )
+            } else {
+                Icon(
+                    Icons.Filled.PhotoLibrary,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Text(
+                text = if (galleryBusy) "Обработка…" else "Из галереи",
+                modifier = Modifier.padding(start = 8.dp),
+            )
+        }
     }
 }
 
@@ -417,6 +537,147 @@ private fun formatName(format: Int?): String = when (format) {
     else -> "QR_CODE"
 }
 
+/** Максимальная сторона изображения из галереи: хватает для QR и экономит память. */
+private const val MAX_GALLERY_SIDE = 2560
+
+/**
+ * Разбор выбранного из галереи изображения: ML Kit находит код, а для QR
+ * дополнительно восстанавливается точная структура (версия/ECC/маска).
+ */
+private suspend fun analyzeGalleryImage(
+    context: Context,
+    uri: Uri,
+    scanner: BarcodeScanner,
+): ScannedCode? {
+    val image = withContext(Dispatchers.IO) { InputImage.fromFilePath(context, uri) }
+    val imageWidth = image.width
+    val imageHeight = image.height
+    val barcodes = suspendCancellableCoroutine<List<Barcode>> { cont ->
+        scanner.process(image)
+            .addOnSuccessListener { cont.resume(it) }
+            .addOnFailureListener { cont.resumeWithException(it) }
+    }
+    val found = barcodes
+        .asSequence()
+        .filter { !it.rawValue.isNullOrBlank() }
+        .maxByOrNull { barcode ->
+            barcode.boundingBox?.let { box -> box.width().toLong() * box.height() } ?: 0L
+        }
+        ?: return null
+    val value = found.rawValue ?: return null
+    val format = formatName(found.format)
+    val qr = if (format == "QR_CODE") {
+        analyzeGalleryQr(context, uri, found, value, imageWidth, imageHeight)
+    } else {
+        null
+    }
+    return ScannedCode(value, format, qr)
+}
+
+/** Точная структура QR по изображению из галереи. */
+private fun analyzeGalleryQr(
+    context: Context,
+    uri: Uri,
+    barcode: Barcode,
+    content: String,
+    imageWidth: Int,
+    imageHeight: Int,
+): QrInfo? {
+    val bitmap = decodeGalleryBitmap(context, uri) ?: return null
+    try {
+        val box = barcode.boundingBox
+        // ImageDecoder на API 28+ уже применяет EXIF-поворот, поэтому bbox
+        // совпадает по ориентации. Пересчитываем его в координаты уменьшенного
+        // bitmap. На старых версиях разбираем весь кадр.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+            box != null &&
+            imageWidth > 0 &&
+            imageHeight > 0
+        ) {
+            val sx = bitmap.width.toFloat() / imageWidth
+            val sy = bitmap.height.toFloat() / imageHeight
+            val scaledBox = Rect(
+                (box.left * sx).roundToInt().coerceIn(0, bitmap.width - 1),
+                (box.top * sy).roundToInt().coerceIn(0, bitmap.height - 1),
+                (box.right * sx).roundToInt().coerceIn(0, bitmap.width),
+                (box.bottom * sy).roundToInt().coerceIn(0, bitmap.height),
+            )
+            val crop = cropBitmap(bitmap, scaledBox)
+            if (crop != null) {
+                try {
+                    analyzeBitmap(crop, content)?.let { return it }
+                } finally {
+                    if (crop !== bitmap) crop.recycle()
+                }
+            }
+        }
+        return analyzeBitmap(bitmap, content)
+    } finally {
+        bitmap.recycle()
+    }
+}
+
+/** Декодирует изображение с ограничением размера, чтобы не съесть память. */
+private fun decodeGalleryBitmap(context: Context, uri: Uri): Bitmap? {
+    return try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val source = ImageDecoder.createSource(context.contentResolver, uri)
+            ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                val size = info.size
+                val maxSide = max(size.width, size.height)
+                if (maxSide > MAX_GALLERY_SIDE) {
+                    val scale = MAX_GALLERY_SIDE.toFloat() / maxSide
+                    decoder.setTargetSize(
+                        (size.width * scale).toInt().coerceAtLeast(1),
+                        (size.height * scale).toInt().coerceAtLeast(1),
+                    )
+                }
+            }
+        } else {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, bounds)
+            } ?: return null
+            val maxSide = max(bounds.outWidth, bounds.outHeight)
+            if (maxSide <= 0) return null
+            var sample = 1
+            while (maxSide / sample > MAX_GALLERY_SIDE) sample *= 2
+            val options = BitmapFactory.Options().apply { inSampleSize = sample }
+            context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, options)
+            }
+        }
+    } catch (e: Exception) {
+        null
+    }
+}
+
+/** Прямоугольник кода с запасом, чтобы в кроп попала тихая зона QR. */
+private fun cropBitmap(bitmap: Bitmap, box: Rect): Bitmap? {
+    val margin = (max(box.width(), box.height()) * 0.25f).toInt()
+    val left = (box.left - margin).coerceIn(0, bitmap.width - 1)
+    val top = (box.top - margin).coerceIn(0, bitmap.height - 1)
+    val right = (box.right + margin).coerceIn(left + 1, bitmap.width)
+    val bottom = (box.bottom + margin).coerceIn(top + 1, bitmap.height)
+    val width = right - left
+    val height = bottom - top
+    if (width <= 0 || height <= 0) return null
+    return runCatching {
+        Bitmap.createBitmap(bitmap, left, top, width, height)
+    }.getOrNull()
+}
+
+/** ARGB-пиксели bitmap → анализатор QR. */
+private fun analyzeBitmap(bitmap: Bitmap, content: String): QrInfo? {
+    val width = bitmap.width
+    val height = bitmap.height
+    if (width <= 0 || height <= 0) return null
+    val pixels = IntArray(width * height)
+    bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+    return QrAnalyzer.analyze(pixels, width, height, content)
+}
+
 @Composable
 private fun PermissionRequest(onRequest: () -> Unit) {
     Box(
@@ -444,6 +705,11 @@ private fun PermissionRequest(onRequest: () -> Unit) {
             Button(onClick = onRequest) {
                 Text("Разрешить доступ")
             }
+            Text(
+                text = "Камера не обязательна: можно выбрать готовый снимок из галереи",
+                color = Color.White.copy(alpha = 0.8f),
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }
