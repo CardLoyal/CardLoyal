@@ -35,8 +35,8 @@ android {
         applicationId = "ru.kopchan.cardloyal"
         minSdk = 24
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
     }
 
     // Универсальный APK + отдельные APK под каждую ABI (ML Kit содержит
