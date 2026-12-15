@@ -10,14 +10,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Kopchan/CardLoyal/releases/latest"><img src="docs/badges/github.png" alt="Get it on GitHub" height="64"></a>
+  <a href="https://github.com/CardLoyal/CardLoyal/releases/latest"><img src="docs/badges/github.png" alt="Get it on GitHub" height="64"></a>
   &nbsp;&nbsp;
   <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22ru.kopchan.cardloyal%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FKopchan%2FCardLoyal%22%2C%22author%22%3A%22Kopchan%22%2C%22name%22%3A%22CardLoyal%22%7D"><img src="docs/badges/obtainium.png" alt="Get it on Obtainium" height="64"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Kopchan/CardLoyal/actions/workflows/tests.yml"><img src="https://github.com/Kopchan/CardLoyal/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
-  <a href="https://github.com/Kopchan/CardLoyal/actions/workflows/release.yml"><img src="https://github.com/Kopchan/CardLoyal/actions/workflows/release.yml/badge.svg" alt="Release"></a>
+  <a href="https://github.com/CardLoyal/CardLoyal/actions/workflows/tests.yml"><img src="https://github.com/CardLoyal/CardLoyal/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
+  <a href="https://github.com/CardLoyal/CardLoyal/actions/workflows/release.yml"><img src="https://github.com/CardLoyal/CardLoyal/actions/workflows/release.yml/badge.svg" alt="Release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
 </p>
 
@@ -39,17 +39,17 @@
 ## Скачать
 
 <!-- latest-release:start -->
-**Последняя версия: [1.2.0](https://github.com/Kopchan/CardLoyal/releases/tag/v1.2.0)**
+**Последняя версия: [1.2.0](https://github.com/CardLoyal/CardLoyal/releases/tag/v1.2.0)**
 
 | Сборка | Для чего | APK |
 |---|---|---|
-| Универсальная | любое устройство | [CardLoyal-1.2.0-universal.apk](https://github.com/Kopchan/CardLoyal/releases/download/v1.2.0/CardLoyal-1.2.0-universal.apk) |
-| ARM64 | большинство современных телефонов | [CardLoyal-1.2.0-arm64-v8a.apk](https://github.com/Kopchan/CardLoyal/releases/download/v1.2.0/CardLoyal-1.2.0-arm64-v8a.apk) |
-| ARMv7 | старые 32-битные телефоны | [CardLoyal-1.2.0-armeabi-v7a.apk](https://github.com/Kopchan/CardLoyal/releases/download/v1.2.0/CardLoyal-1.2.0-armeabi-v7a.apk) |
-| x86_64 | эмуляторы и планшеты x86_64 | [CardLoyal-1.2.0-x86_64.apk](https://github.com/Kopchan/CardLoyal/releases/download/v1.2.0/CardLoyal-1.2.0-x86_64.apk) |
-| x86 | старые эмуляторы x86 | [CardLoyal-1.2.0-x86.apk](https://github.com/Kopchan/CardLoyal/releases/download/v1.2.0/CardLoyal-1.2.0-x86.apk) |
+| Универсальная | любое устройство | [CardLoyal-1.2.0-universal.apk](https://github.com/CardLoyal/CardLoyal/releases/download/v1.2.0/CardLoyal-1.2.0-universal.apk) |
+| ARM64 | большинство современных телефонов | [CardLoyal-1.2.0-arm64-v8a.apk](https://github.com/CardLoyal/CardLoyal/releases/download/v1.2.0/CardLoyal-1.2.0-arm64-v8a.apk) |
+| ARMv7 | старые 32-битные телефоны | [CardLoyal-1.2.0-armeabi-v7a.apk](https://github.com/CardLoyal/CardLoyal/releases/download/v1.2.0/CardLoyal-1.2.0-armeabi-v7a.apk) |
+| x86_64 | эмуляторы и планшеты x86_64 | [CardLoyal-1.2.0-x86_64.apk](https://github.com/CardLoyal/CardLoyal/releases/download/v1.2.0/CardLoyal-1.2.0-x86_64.apk) |
+| x86 | старые эмуляторы x86 | [CardLoyal-1.2.0-x86.apk](https://github.com/CardLoyal/CardLoyal/releases/download/v1.2.0/CardLoyal-1.2.0-x86.apk) |
 
-[Все файлы релиза, включая SHA256SUMS.txt](https://github.com/Kopchan/CardLoyal/releases/tag/v1.2.0)
+[Все файлы релиза, включая SHA256SUMS.txt](https://github.com/CardLoyal/CardLoyal/releases/tag/v1.2.0)
 <!-- latest-release:end -->
 
 ### Obtainium
@@ -60,10 +60,10 @@ GitHub Releases и следит за обновлениями.
 [Добавить CardLoyal в Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22ru.kopchan.cardloyal%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FKopchan%2FCardLoyal%22%2C%22author%22%3A%22Kopchan%22%2C%22name%22%3A%22CardLoyal%22%7D)
 
 Прямая ссылка для установленного Obtainium:
-`obtainium://add/https://github.com/Kopchan/CardLoyal`
+`obtainium://add/https://github.com/CardLoyal/CardLoyal`
 
 Если ссылка не открывается, нажмите в Obtainium «+» и вставьте
-`https://github.com/Kopchan/CardLoyal`.
+`https://github.com/CardLoyal/CardLoyal`.
 
 ## Возможности
 
@@ -80,7 +80,8 @@ GitHub Releases и следит за обновлениями.
   редактирования: карты отмечаются кружками, а снизу появляются действия
   «добавить в группу», «удалить» и «поделиться».
 - 📤 **Экспорт и импорт** — карты выгружаются в JSON (файл или буфер),
-  картинками с прозрачным фоном и ссылкой `cardloyal://…` с JSON внутри;
+  картинками с прозрачным фоном и короткой ссылкой
+  `https://cardloyal.github.io/import?d=…` (сжатый JSON в base64url);
   импорт — из файла на экране сканера или по ссылке.
 - 🔍 **Точный QR** — при сканировании сохраняются версия, уровень коррекции
   ошибок, маска и режим QR, поэтому код воспроизводится так же, как в оригинале.
@@ -215,7 +216,7 @@ RSA 4096, проверит его и предложит залить секре�
 ```powershell
 # Другой путь к ключу и репозиторий, без автоматической заливки
 powershell -ExecutionPolicy Bypass -File scripts/setup-release-signing.ps1 `
-  -Keystore C:\keys\cardloyal.keystore -Repo Kopchan/CardLoyal -NoSecrets
+  -Keystore C:\keys\cardloyal.keystore -Repo CardLoyal/CardLoyal -NoSecrets
 
 # Также напечатать пароли (если хотите вставить их в секреты вручную)
 powershell -ExecutionPolicy Bypass -File scripts/setup-release-signing.ps1 -NoSecrets -PrintValues
@@ -256,7 +257,7 @@ gh secret set RELEASE_KEY_ALIAS --body cardloyal
 Проверка аттестации скачанного APK:
 
 ```bash
-gh attestation verify CardLoyal-1.0.0-universal.apk --repo Kopchan/CardLoyal
+gh attestation verify CardLoyal-1.0.0-universal.apk --repo CardLoyal/CardLoyal
 ```
 
 ## Известные ограничения

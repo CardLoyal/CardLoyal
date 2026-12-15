@@ -213,7 +213,7 @@ fun CardExportDialog(
                 ExportGroup(
                     icon = Icons.Filled.Link,
                     title = "Ссылка",
-                    subtitle = "Пример: cardloyal://import?json=…",
+                    subtitle = "https://cardloyal.github.io/import?d=…",
                     subtitleMonospace = true,
                     expanded = expanded == GROUP_LINK,
                     enabled = !busy,
