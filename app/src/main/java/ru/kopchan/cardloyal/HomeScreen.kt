@@ -309,6 +309,7 @@ private fun CardItem(
                         fontSize = 15.sp,
                         maxLines = if (card.groups.isEmpty()) 3 else 2,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
                 }
                 // Группы карты — компактные капсулы: фон капсулы = цвет текста
@@ -321,15 +322,34 @@ private fun CardItem(
                     )
                 }
             }
-            Text(
-                text = if (card.usageCount == 0) {
-                    "Ещё не использовалась"
-                } else {
-                    "${card.usageCount} ${pluralRu(card.usageCount, "раз", "раза", "раз")}"
-                },
-                color = foreground.copy(alpha = 0.85f),
-                fontSize = 12.sp,
-            )
+            if (card.belonging.isNotBlank() || card.usageCount > 0) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (card.belonging.isNotBlank()) {
+                        Text(
+                            text = card.belonging,
+                            color = foreground.copy(alpha = 0.85f),
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    if (card.usageCount > 0) {
+                        Text(
+                            text = "${card.usageCount}x",
+                            color = foreground.copy(alpha = 0.85f),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(start = 6.dp),
+                        )
+                    }
+                }
+            }
         }
     }
 }

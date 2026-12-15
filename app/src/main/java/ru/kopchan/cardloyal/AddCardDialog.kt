@@ -28,6 +28,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -99,8 +101,9 @@ fun AddCardDialog(
     qr: QrInfo? = null,
     existing: LoyaltyCard?,
     allGroups: List<String>,
+    allBelongings: List<String>,
     onDismiss: () -> Unit,
-    onSave: (name: String, colorArgb: Int, groups: List<String>) -> Unit,
+    onSave: (name: String, colorArgb: Int, groups: List<String>, belonging: String) -> Unit,
     isEditing: Boolean = false,
     onDelete: (() -> Unit)? = null,
 ) {
@@ -108,6 +111,8 @@ fun AddCardDialog(
     var selectedColor by rememberSaveable {
         mutableStateOf(existing?.colorArgb?.toInt() ?: CardPalette.random())
     }
+    var belonging by rememberSaveable { mutableStateOf(existing?.belonging ?: "") }
+    var belongingExpanded by remember { mutableStateOf(false) }
     // Чипсы в поле = выбранные группы (единый источник истины). Поле не в
     // фокусе при открытии — клавиатура не перекрывает элементы.
     val groupChipState = rememberChipTextFieldState(
@@ -124,6 +129,7 @@ fun AddCardDialog(
     // клавиатура возвращается. Переводим фокус на невидимый узел: ввод теряет
     // фокус, дропдаун закрывается, клавиатура уходит.
     val dialogFocusRequester = remember { FocusRequester() }
+    val belongingFocusRequester = remember { FocusRequester() }
     // Порядок вариантов не пересортировываем: allGroups уже отсортированы
     // (по количеству карт, затем по новизне — см. CardStore.sortedGroups),
     // новые группы, заведённые в этом диалоге, добавляются в конец.
@@ -156,6 +162,7 @@ fun AddCardDialog(
             name.trim(),
             selectedColor,
             groupChipState.chips.map { it.text }.sorted(),
+            belonging.trim(),
         )
     }
 
@@ -167,6 +174,7 @@ fun AddCardDialog(
         name.trim() != existing.name ||
                 selectedColor != existing.colorArgb.toInt() ||
                 selectedGroups.sorted() != existing.groups.sorted() ||
+                belonging.trim() != existing.belonging ||
                 newGroupName.isNotBlank()
     }
     var showDiscardConfirm by remember { mutableStateOf(false) }
@@ -178,13 +186,19 @@ fun AddCardDialog(
     val groupMenuExpanded = groupsFieldFocused
 
     // Выход из диалога (Back, тап мимо, кнопки выхода). Back идёт по шагам:
-    // 1) спрятать клавиатуру, 2) закрыть дропдаун групп, 3) при несохранённых
-    // данных — спросить подтверждение, иначе просто закрыть диалог.
+    // 1) спрятать клавиатуру, 2) закрыть дропдаун принадлежности, 3) закрыть
+    // дропдаун групп, 4) при несохранённых данных — спросить подтверждение,
+    // иначе просто закрыть диалог.
     val imeVisible = WindowInsets.isImeVisible
     val keyboardController = LocalSoftwareKeyboardController.current
     fun requestDismiss() {
         if (imeVisible) {
             keyboardController?.hide()
+            return
+        }
+        if (belongingExpanded) {
+            belongingExpanded = false
+            dialogFocusRequester.requestFocus()
             return
         }
         if (groupMenuExpanded) {
@@ -248,26 +262,37 @@ fun AddCardDialog(
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     keyboardActions = KeyboardActions(
-                        // Переход к группам — только когда название уже введено.
+                        // Переход к принадлежности — только когда название уже введено.
                         onNext = {
-                            if (name.isNotBlank()) groupChipState.focusTextField()
+                            if (name.isNotBlank()) belongingFocusRequester.requestFocus()
                         },
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        // Аппаратный Enter — тоже переход к группам (IME Next
+                        // Аппаратный Enter — тоже переход к принадлежности (IME Next
                         // срабатывает только с виртуальной клавиатуры).
                         .onPreviewKeyEvent {
                             if (it.type == KeyEventType.KeyDown &&
                                 (it.key == Key.Enter || it.key == Key.NumPadEnter) &&
                                 name.isNotBlank()
                             ) {
-                                groupChipState.focusTextField()
+                                belongingFocusRequester.requestFocus()
                                 true
                             } else {
                                 false
                             }
                         },
+                )
+                Spacer(Modifier.height(12.dp))
+                BelongingField(
+                    value = belonging,
+                    options = allBelongings,
+                    expanded = belongingExpanded,
+                    focusRequester = belongingFocusRequester,
+                    onExpandedChange = { belongingExpanded = it },
+                    onValueChange = { belonging = it },
+                    onRequestFocusLoss = { dialogFocusRequester.requestFocus() },
+                    onImeNext = { groupChipState.focusTextField() },
                 )
                 Spacer(Modifier.height(12.dp))
                 // ChipTextField: выбранные группы — чипсы внутри поля (× или
@@ -494,6 +519,116 @@ fun AddCardDialog(
                 }
             },
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BelongingField(
+    value: String,
+    options: List<String>,
+    expanded: Boolean,
+    focusRequester: FocusRequester,
+    onExpandedChange: (Boolean) -> Unit,
+    onValueChange: (String) -> Unit,
+    onRequestFocusLoss: () -> Unit,
+    onImeNext: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
+    LaunchedEffect(focused) {
+        onExpandedChange(focused)
+    }
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = onExpandedChange,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = {
+                onValueChange(it)
+                onExpandedChange(true)
+            },
+            label = { Text("Принадлежность") },
+            placeholder = { Text("Например: Семья") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            keyboardActions = KeyboardActions(
+                onNext = {
+                    onExpandedChange(false)
+                    onRequestFocusLoss()
+                    onImeNext()
+                },
+            ),
+            trailingIcon = {
+                if (value.isNotEmpty()) {
+                    IconButton(
+                        onClick = {
+                            onValueChange("")
+                            onExpandedChange(false)
+                            onRequestFocusLoss()
+                        },
+                    ) {
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = "Очистить принадлежность",
+                        )
+                    }
+                } else {
+                    Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+                }
+            },
+            interactionSource = interactionSource,
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(focusRequester)
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable),
+        )
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = {
+                onExpandedChange(false)
+                onRequestFocusLoss()
+            },
+            modifier = Modifier.heightIn(max = 280.dp),
+        ) {
+            val query = value.trim()
+            val matches = options.filter { it.contains(query, ignoreCase = true) }
+            if (query.isNotEmpty() && options.none { it.equals(query, ignoreCase = true) }) {
+                DropdownMenuItem(
+                    text = { Text("Выбрать «$query»") },
+                    onClick = {
+                        onValueChange(query)
+                        onExpandedChange(false)
+                        onRequestFocusLoss()
+                    },
+                    leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                )
+            }
+            matches.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(option) },
+                    onClick = {
+                        onValueChange(option)
+                        onExpandedChange(false)
+                        onRequestFocusLoss()
+                    },
+                )
+            }
+            if (matches.isEmpty() && query.isEmpty()) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = "Пока нет принадлежностей",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    enabled = false,
+                    onClick = {},
+                )
+            }
+        }
     }
 }
 

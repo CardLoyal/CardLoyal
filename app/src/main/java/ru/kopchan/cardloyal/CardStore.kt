@@ -49,6 +49,7 @@ object CardStore {
                 } else {
                     (0 until groupsArray.length()).map { i -> groupsArray.getString(i) }
                 },
+                belonging = o.optString("belonging", ""),
                 createdAt = o.optLong("createdAt", System.currentTimeMillis()),
                 qr = o.optJSONObject("qr")?.toQrInfo(),
             )
@@ -67,6 +68,7 @@ object CardStore {
                 put("colorArgb", c.colorArgb)
                 put("usageCount", c.usageCount)
                 put("groups", JSONArray(c.groups))
+                put("belonging", c.belonging)
                 put("createdAt", c.createdAt)
                 c.qr?.let { put("qr", it.toJson()) }
             })

@@ -17,6 +17,11 @@ data class LoyaltyCard(
     val usageCount: Int = 0,
     /** Группы (категории), к которым относится карта. */
     val groups: List<String> = emptyList(),
+    /**
+     * Принадлежность карты — одна связь (например, «Мама», «Работа»).
+     * Показывается на карточке вместо счётчика использований.
+     */
+    val belonging: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     /**
      * Точная структура QR-кода (версия, ECC, маска, режим, правки) —

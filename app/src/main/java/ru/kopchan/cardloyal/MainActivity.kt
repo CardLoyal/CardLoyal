@@ -54,6 +54,12 @@ private fun App(lifecycleOwner: LifecycleOwner) {
         val saved = CardStore.loadLastGroup()
         mutableStateOf(saved?.takeIf { group -> cards.any { group in it.groups } })
     }
+    // Варианты для single-select поля «Принадлежность».
+    val allBelongings = cards
+        .map { it.belonging }
+        .filter { it.isNotBlank() }
+        .distinct()
+        .sorted()
 
     fun persistAndResort() {
         val sorted = CardStore.sortCards(cards.toList())
@@ -113,14 +119,16 @@ private fun App(lifecycleOwner: LifecycleOwner) {
             qr = scanned.qr ?: reusableQr,
             existing = existing,
             allGroups = CardStore.sortedGroups(cards),
+            allBelongings = allBelongings,
             onDismiss = { scannedCode = null },
-            onSave = { name, color, groups ->
+            onSave = { name, color, groups, belonging ->
                 val index = existing?.let { c -> cards.indexOfFirst { it.id == c.id } }
                 if (index != null && index >= 0) {
                     cards[index] = cards[index].copy(
                         name = name,
                         colorArgb = color.toLong(),
                         groups = groups,
+                        belonging = belonging,
                         // Новая матрица битая/не разобралась — старую невалидную
                         // не тащим дальше, показываем код сверху.
                         qr = scanned.qr ?: reusableQr,
@@ -134,6 +142,7 @@ private fun App(lifecycleOwner: LifecycleOwner) {
                             format = scanned.format,
                             colorArgb = color.toLong(),
                             groups = groups,
+                            belonging = belonging,
                             qr = scanned.qr,
                         )
                     )
@@ -180,15 +189,17 @@ private fun App(lifecycleOwner: LifecycleOwner) {
             qr = card.qr,
             existing = card,
             allGroups = CardStore.sortedGroups(cards),
+            allBelongings = allBelongings,
             isEditing = true,
             onDismiss = { editTarget = null },
-            onSave = { name, color, groups ->
+            onSave = { name, color, groups, belonging ->
                 val index = cards.indexOfFirst { it.id == card.id }
                 if (index >= 0) {
                     cards[index] = cards[index].copy(
                         name = name,
                         colorArgb = color.toLong(),
                         groups = groups,
+                        belonging = belonging,
                     )
                     persistAndResort()
                 }
