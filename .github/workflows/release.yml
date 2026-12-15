@@ -210,8 +210,6 @@ jobs:
           fi
 
           {
-            echo "## CardLoyal ${VERSION}"
-            echo
             python3 .github/scripts/release-notes.py "$RANGE" "$GITHUB_REPOSITORY"
             echo
             echo "**Полный список изменений:** ${COMPARE}"
