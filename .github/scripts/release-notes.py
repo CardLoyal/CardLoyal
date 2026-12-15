@@ -25,36 +25,57 @@ SECTIONS = [
 ]
 
 
-def classify(message: str) -> str:
+def touches_app_sources(files: list[str]) -> bool:
+    """Коммит меняет исходники или ресурсы приложения (не CI/доки)."""
+    return any(path.startswith("app/src/") for path in files)
+
+
+def classify(message: str, files: list[str]) -> str:
     match = PREFIX.match(message)
     if not match:
         return "other"
     kind = match.group("type").lower()
     if kind in FEATURES:
+        # feat/fix — только для кода приложения; если коммит затронул лишь
+        # workflow/скрипты/документацию, значит префикс поставлен неверно,
+        # и в заметках релиза ему места нет.
+        if files and not touches_app_sources(files):
+            return "skip"
         return "feat"
     if kind in FIXES:
+        if files and not touches_app_sources(files):
+            return "skip"
         return "fix"
     if kind in SKIPPED:
         return "skip"
     return "other"
 
 
-def read_commits(range_spec: str) -> list[tuple[str, str]]:
+def read_commits(range_spec: str) -> list[tuple[str, str, list[str]]]:
     result = subprocess.run(
-        ["git", "log", "--no-merges", "--pretty=format:%H%x09%s", range_spec],
+        [
+            "git",
+            "log",
+            "--no-merges",
+            "--name-only",
+            "--pretty=format:%x1e%H%x09%s",
+            range_spec,
+        ],
         check=True,
         capture_output=True,
         text=True,
         encoding="utf-8",
         errors="replace",
     )
-    commits: list[tuple[str, str]] = []
-    for line in result.stdout.splitlines():
-        if "\t" not in line:
+    commits: list[tuple[str, str, list[str]]] = []
+    for chunk in result.stdout.split("\x1e"):
+        lines = chunk.strip("\n").splitlines()
+        if not lines or "\t" not in lines[0]:
             continue
-        commit_hash, message = line.split("\t", 1)
+        commit_hash, message = lines[0].split("\t", 1)
+        files = [line.strip() for line in lines[1:] if line.strip()]
         if commit_hash.strip() and message.strip():
-            commits.append((commit_hash.strip(), message.strip()))
+            commits.append((commit_hash.strip(), message.strip(), files))
     return commits
 
 
@@ -80,8 +101,8 @@ def main() -> int:
         "fix": [],
         "other": [],
     }
-    for commit_hash, message in read_commits(sys.argv[1]):
-        group = classify(message)
+    for commit_hash, message, files in read_commits(sys.argv[1]):
+        group = classify(message, files)
         if group != "skip":
             groups[group].append((commit_hash, message))
 
