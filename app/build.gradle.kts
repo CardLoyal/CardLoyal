@@ -109,4 +109,6 @@ dependencies {
 
     // JUnit — юнит-тесты анализатора QR (version/ECC/маска/режим/правки)
     testImplementation("junit:junit:4.13.2")
+    // Настоящий org.json для JVM-тестов: в android.jar методы-заглушки.
+    testImplementation("org.json:json:20240303")
 }

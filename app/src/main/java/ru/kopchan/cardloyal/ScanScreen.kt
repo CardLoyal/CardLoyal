@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.Button
@@ -43,6 +44,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -88,6 +90,7 @@ fun ScanScreen(
     lifecycleOwner: LifecycleOwner,
     onBack: () -> Unit,
     onDetected: (ScannedCode) -> Unit,
+    onImportCards: (List<LoyaltyCard>) -> Unit,
 ) {
     val context = LocalContext.current
     var hasPermission by remember {
@@ -96,12 +99,12 @@ fun ScanScreen(
                 PackageManager.PERMISSION_GRANTED
         )
     }
-    var galleryError by remember { mutableStateOf<String?>(null) }
+    var overlayError by remember { mutableStateOf<String?>(null) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasPermission = granted
-        if (granted) galleryError = null
+        if (granted) overlayError = null
     }
 
     val handled = remember { AtomicBoolean(false) }
@@ -120,6 +123,45 @@ fun ScanScreen(
         }
     }
 
+    // Импорт карт из JSON-файла — без камеры и без сканирования.
+    var importBusy by remember { mutableStateOf(false) }
+    var pickedImportUri by remember { mutableStateOf<Uri?>(null) }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) {
+            importBusy = false
+            // Импорт отменили — возвращаем сканирование камерой.
+            handled.set(false)
+        } else {
+            importBusy = true
+            pickedImportUri = uri
+        }
+    }
+
+    LaunchedEffect(pickedImportUri) {
+        val uri = pickedImportUri ?: return@LaunchedEffect
+        importBusy = true
+        overlayError = null
+        val result = runCatching {
+            withContext(Dispatchers.IO) {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    CardExport.fromJson(stream.readBytes().toString(Charsets.UTF_8))
+                } ?: throw IllegalArgumentException("Не удалось открыть файл")
+            }
+        }
+        pickedImportUri = null
+        importBusy = false
+        val imported = result.getOrNull()
+        if (imported.isNullOrEmpty()) {
+            overlayError = result.exceptionOrNull()?.message ?: "Не удалось прочитать файл"
+            // Ошибка импорта — камера снова может сканировать.
+            handled.set(false)
+        } else {
+            onImportCards(imported)
+        }
+    }
+
     // Сканер общий для камеры и галереи; живёт, пока открыт экран.
     DisposableEffect(scanner) {
         onDispose { scanner.close() }
@@ -129,7 +171,7 @@ fun ScanScreen(
     LaunchedEffect(pickedUri) {
         val uri = pickedUri ?: return@LaunchedEffect
         galleryBusy = true
-        galleryError = null
+        overlayError = null
         val result = runCatching {
             withContext(Dispatchers.IO) { analyzeGalleryImage(context, uri, scanner) }
         }
@@ -137,7 +179,7 @@ fun ScanScreen(
         galleryBusy = false
         val scanned = result.getOrNull()
         if (scanned == null) {
-            galleryError = "Не удалось распознать код на изображении"
+            overlayError = "Не удалось распознать код на изображении"
             handled.set(false)
         } else {
             onDetected(scanned)
@@ -269,7 +311,7 @@ fun ScanScreen(
             )
         }
 
-        galleryError?.let { message ->
+        overlayError?.let { message ->
             Text(
                 text = message,
                 color = Color.White,
@@ -277,54 +319,103 @@ fun ScanScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = 88.dp, start = 24.dp, end = 24.dp)
+                    .padding(bottom = 160.dp, start = 24.dp, end = 24.dp)
                     .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
                     .padding(horizontal = 16.dp, vertical = 10.dp),
             )
         }
 
-        // Выбор из системной галереи. Работает без разрешения на камеру.
-        Button(
-            onClick = {
-                if (!galleryBusy) {
-                    galleryError = null
-                    // Останавливаем камеру, чтобы она не отправила код раньше.
-                    handled.set(true)
-                    galleryLauncher.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                    )
-                }
-            },
-            enabled = !galleryBusy,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Color.Black.copy(alpha = 0.55f),
-                contentColor = Color.White,
-                disabledContainerColor = Color.Black.copy(alpha = 0.35f),
-                disabledContentColor = Color.White.copy(alpha = 0.7f),
-            ),
-            shape = RoundedCornerShape(50),
+        // Нижние кнопки: импорт JSON-файла и выбор из системной галереи.
+        // Обе работают без разрешения на камеру.
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(bottom = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (galleryBusy) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    color = Color.White,
-                    strokeWidth = 2.dp,
-                )
-            } else {
-                Icon(
-                    Icons.Filled.PhotoLibrary,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
+            OutlinedButton(
+                onClick = {
+                    if (!importBusy) {
+                        overlayError = null
+                        handled.set(true)
+                        importLauncher.launch(
+                            arrayOf(
+                                "application/json",
+                                "text/plain",
+                                "application/octet-stream",
+                            )
+                        )
+                    }
+                },
+                enabled = !importBusy,
+                shape = RoundedCornerShape(50),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = Color.White,
+                    disabledContentColor = Color.White.copy(alpha = 0.7f),
+                ),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    Color.White.copy(alpha = 0.7f),
+                ),
+            ) {
+                if (importBusy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        color = Color.White,
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    Icon(
+                        Icons.Filled.FileOpen,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Text(
+                    text = if (importBusy) "Импорт…" else "Импорт из файла",
+                    modifier = Modifier.padding(start = 8.dp),
                 )
             }
-            Text(
-                text = if (galleryBusy) "Обработка…" else "Из галереи",
-                modifier = Modifier.padding(start = 8.dp),
-            )
+            Button(
+                onClick = {
+                    if (!galleryBusy) {
+                        overlayError = null
+                        // Останавливаем камеру, чтобы она не отправила код раньше.
+                        handled.set(true)
+                        galleryLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    }
+                },
+                enabled = !galleryBusy,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color.Black.copy(alpha = 0.55f),
+                    contentColor = Color.White,
+                    disabledContainerColor = Color.Black.copy(alpha = 0.35f),
+                    disabledContentColor = Color.White.copy(alpha = 0.7f),
+                ),
+                shape = RoundedCornerShape(50),
+            ) {
+                if (galleryBusy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        color = Color.White,
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    Icon(
+                        Icons.Filled.PhotoLibrary,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Text(
+                    text = if (galleryBusy) "Обработка…" else "Из галереи",
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
         }
     }
 }
