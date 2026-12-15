@@ -16,7 +16,7 @@ STRIP_TYPE = re.compile(
 FEATURES = {"feat", "feature"}
 FIXES = {"fix", "bugfix", "hotfix"}
 # Не показываем в описании релиза служебные изменения.
-SKIPPED = {"ci", "chore", "docs", "test", "style", "build"}
+SKIPPED = {"ci", "chore", "docs", "test", "style", "build", "release", "bump"}
 
 SECTIONS = [
     ("feat", "### Новые возможности"),
