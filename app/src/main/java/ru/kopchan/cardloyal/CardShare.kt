@@ -68,6 +68,24 @@ object CardShare {
         toast(context, "JSON скопирован в буфер")
     }
 
+    /** Имя JSON-файла для системного «Сохранить файлом». */
+    fun jsonFileName(cards: List<LoyaltyCard>): String =
+        if (cards.size == 1) {
+            "${safeBaseName(cards.first().name)}.json"
+        } else {
+            "cardloyal-cards.json"
+        }
+
+    /** Запись JSON в выбранный пользователем документ. */
+    fun saveJsonToUri(context: Context, cards: List<LoyaltyCard>, uri: Uri): Boolean = try {
+        val stream = context.contentResolver.openOutputStream(uri) ?: return false
+        stream.use { it.write(CardExport.toJson(cards).toByteArray(Charsets.UTF_8)) }
+        true
+    } catch (e: Exception) {
+        Log.w(TAG, "Не удалось сохранить JSON", e)
+        false
+    }
+
     fun copyText(context: Context, text: String, label: String) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
@@ -195,12 +213,7 @@ object CardShare {
     private fun fileNames(cards: List<LoyaltyCard>): List<String> {
         val used = mutableSetOf<String>()
         return cards.map { card ->
-            val base = card.name.trim()
-                .ifEmpty { "card" }
-                .replace(Regex("""[\\/:*?"<>|\u0000-\u001F]"""), "_")
-                .take(40)
-                .trim()
-                .ifEmpty { "card" }
+            val base = safeBaseName(card.name)
             var name = "$base.png"
             var suffix = 2
             while (!used.add(name.lowercase())) {
@@ -210,6 +223,15 @@ object CardShare {
             name
         }
     }
+
+    /** Имя карты как имя файла: без запрещённых символов, не длиннее 40. */
+    private fun safeBaseName(name: String): String =
+        name.trim()
+            .ifEmpty { "card" }
+            .replace(Regex("""[\\/:*?"<>|\u0000-\u001F]"""), "_")
+            .take(40)
+            .trim()
+            .ifEmpty { "card" }
 
     /** Отрисовка карты в PNG: диалог на прозрачном фоне. */
     fun renderCardImage(card: LoyaltyCard): Bitmap {

@@ -17,11 +17,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -36,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -43,15 +49,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Меню экспорта выбранных карт:
- * - JSON-файлом (мессенджер, почта, «Сохранить в файлы» из системного листа);
- * - JSON в буфер обмена;
- * - PNG-изображениями (каждая карта — диалог на прозрачном фоне);
- * - PNG-файлами в выбранную папку;
- * - ссылкой `cardloyal://…` c JSON внутри.
+ * Меню «Поделиться» с вложенным выбором: сначала группа — JSON, изображения
+ * или ссылка, — потом способ (сохранить, отправить, скопировать).
  *
- * Дорогие операции (отрисовка картинок) выполняются в фоне, поэтому диалог
- * показывает индикатор и не закрывается, пока файлы не готовы.
+ * Дорогие операции (отрисовка картинок, запись файлов) выполняются в фоне,
+ * поэтому диалог показывает индикатор и закрывается только после результата.
  */
 @Composable
 fun CardExportDialog(
@@ -61,7 +63,34 @@ fun CardExportDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
+    // Какая группа раскрыта; одновременно — только одна.
+    var expanded by remember { mutableStateOf<String?>(null) }
 
+    fun toast(text: String) {
+        android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    fun finishWith(message: String) {
+        busy = false
+        toast(message)
+        onDismiss()
+    }
+
+    // JSON → «Сохранить файлом».
+    val jsonSaveLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = true
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                CardShare.saveJsonToUri(context, cards, uri)
+            }
+            finishWith(if (ok) "JSON сохранён" else "Не удалось сохранить JSON")
+        }
+    }
+
+    // Изображения → «Сохранить в папку».
     val folderLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { treeUri ->
@@ -71,13 +100,9 @@ fun CardExportDialog(
             val saved = withContext(Dispatchers.IO) {
                 CardShare.saveImagesToFolder(context, cards, treeUri)
             }
-            busy = false
-            android.widget.Toast.makeText(
-                context,
-                if (saved > 0) "Сохранено изображений: $saved" else "Не удалось сохранить",
-                android.widget.Toast.LENGTH_SHORT,
-            ).show()
-            onDismiss()
+            finishWith(
+                if (saved > 0) "Сохранено изображений: $saved" else "Не удалось сохранить"
+            )
         }
     }
 
@@ -111,7 +136,7 @@ fun CardExportDialog(
         text = {
             Column(
                 modifier = Modifier
-                    .heightIn(max = 420.dp)
+                    .heightIn(max = 460.dp)
                     .verticalScroll(rememberScrollState()),
             ) {
                 Text(
@@ -123,61 +148,96 @@ fun CardExportDialog(
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(8.dp))
-                ExportRow(
+                Spacer(Modifier.height(4.dp))
+
+                ExportGroup(
                     icon = Icons.AutoMirrored.Filled.InsertDriveFile,
-                    title = "JSON-файл",
-                    subtitle = "Отправить в мессенджер или сохранить",
+                    title = "Файл-бэкап",
+                    subtitle = "JSON со всеми данными карт: имя, код, цвет, группы, QR",
+                    expanded = expanded == GROUP_JSON,
                     enabled = !busy,
-                    onClick = {
-                        CardShare.shareJson(context, cards)
-                        onDismiss()
-                    },
-                )
-                ExportRow(
-                    icon = Icons.Filled.ContentCopy,
-                    title = "JSON в буфер",
-                    subtitle = "Вставить в чат или текстовый файл",
-                    enabled = !busy,
-                    onClick = {
-                        CardShare.copyJson(context, cards)
-                        onDismiss()
-                    },
-                )
-                ExportRow(
+                    onToggle = { expanded = toggle(expanded, GROUP_JSON) },
+                ) {
+                    ExportRow(
+                        icon = Icons.Filled.Save,
+                        title = "Сохранить файлом",
+                        enabled = !busy,
+                        onClick = { jsonSaveLauncher.launch(CardShare.jsonFileName(cards)) },
+                    )
+                    ExportRow(
+                        icon = Icons.Filled.Share,
+                        title = "Поделиться файлом",
+                        enabled = !busy,
+                        onClick = {
+                            CardShare.shareJson(context, cards)
+                            onDismiss()
+                        },
+                    )
+                    ExportRow(
+                        icon = Icons.Filled.ContentCopy,
+                        title = "Скопировать в буфер",
+                        enabled = !busy,
+                        onClick = {
+                            CardShare.copyJson(context, cards)
+                            onDismiss()
+                        },
+                    )
+                }
+                HorizontalDivider()
+                ExportGroup(
                     icon = Icons.Filled.Image,
-                    title = "Изображения карт",
-                    subtitle = "PNG с прозрачным фоном, по одной на карту",
+                    title = if (cards.size == 1) "Изображение" else "Изображения",
+                    subtitle = "PNG на прозрачном фоне, по одной карте",
+                    expanded = expanded == GROUP_IMAGES,
                     enabled = !busy,
-                    onClick = { shareImages() },
-                )
-                ExportRow(
-                    icon = Icons.Filled.Folder,
-                    title = "Изображения в папку",
-                    subtitle = "Сохранить PNG в выбранную папку",
-                    enabled = !busy,
-                    onClick = { folderLauncher.launch(null) },
-                )
-                ExportRow(
+                    onToggle = { expanded = toggle(expanded, GROUP_IMAGES) },
+                ) {
+                    ExportRow(
+                        icon = Icons.Filled.Folder,
+                        title = "Сохранить в папку",
+                        enabled = !busy,
+                        onClick = { folderLauncher.launch(null) },
+                    )
+                    ExportRow(
+                        icon = Icons.Filled.Share,
+                        title = if (cards.size == 1) {
+                            "Поделиться изображением"
+                        } else {
+                            "Поделиться изображениями"
+                        },
+                        enabled = !busy,
+                        onClick = { shareImages() },
+                    )
+                }
+                HorizontalDivider()
+                ExportGroup(
                     icon = Icons.Filled.Link,
-                    title = "Ссылка CardLoyal",
-                    subtitle = "JSON прямо в ссылке — откроется в приложении",
+                    title = "Ссылка",
+                    subtitle = "Пример: cardloyal://import?json=…",
+                    subtitleMonospace = true,
+                    expanded = expanded == GROUP_LINK,
                     enabled = !busy,
-                    onClick = {
-                        CardShare.shareLink(context, cards)
-                        onDismiss()
-                    },
-                )
-                ExportRow(
-                    icon = Icons.Filled.ContentCopy,
-                    title = "Ссылку в буфер",
-                    subtitle = "Отправить позже любым способом",
-                    enabled = !busy,
-                    onClick = {
-                        CardShare.copyLink(context, cards)
-                        onDismiss()
-                    },
-                )
+                    onToggle = { expanded = toggle(expanded, GROUP_LINK) },
+                ) {
+                    ExportRow(
+                        icon = Icons.Filled.Share,
+                        title = "Поделиться",
+                        enabled = !busy,
+                        onClick = {
+                            CardShare.shareLink(context, cards)
+                            onDismiss()
+                        },
+                    )
+                    ExportRow(
+                        icon = Icons.Filled.ContentCopy,
+                        title = "Скопировать в буфер",
+                        enabled = !busy,
+                        onClick = {
+                            CardShare.copyLink(context, cards)
+                            onDismiss()
+                        },
+                    )
+                }
             }
         },
         confirmButton = {
@@ -188,11 +248,84 @@ fun CardExportDialog(
     )
 }
 
+private const val GROUP_JSON = "json"
+private const val GROUP_IMAGES = "images"
+private const val GROUP_LINK = "link"
+
+private fun toggle(current: String?, group: String): String? =
+    if (current == group) null else group
+
+/**
+ * Группа меню: заголовок с иконкой и стрелкой, под ним — вложенные способы.
+ * Раскрыта максимум одна группа, чтобы список не разрастался.
+ */
+@Composable
+private fun ExportGroup(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    expanded: Boolean,
+    enabled: Boolean,
+    onToggle: () -> Unit,
+    subtitleMonospace: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    val contentColor = if (enabled) {
+        MaterialTheme.colorScheme.onSurface
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    }
+    Column {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = enabled, onClick = onToggle)
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(24.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = contentColor,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = if (subtitleMonospace) FontFamily.Monospace else null,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                        alpha = if (enabled) 1f else 0.5f,
+                    ),
+                )
+            }
+            Icon(
+                imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                contentDescription = if (expanded) "Свернуть" else "Развернуть",
+                tint = contentColor,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        if (expanded) {
+            Column(modifier = Modifier.padding(start = 38.dp, bottom = 4.dp)) {
+                content()
+            }
+        }
+    }
+}
+
+/** Вложенный способ действия: иконка + название, без описания. */
 @Composable
 private fun ExportRow(
     icon: ImageVector,
     title: String,
-    subtitle: String,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
@@ -202,36 +335,26 @@ private fun ExportRow(
             .clickable(enabled = enabled, onClick = onClick)
             .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = if (enabled) {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            } else {
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+            },
+            modifier = Modifier.size(20.dp),
+        )
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (enabled) {
                 MaterialTheme.colorScheme.onSurface
             } else {
                 MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
             },
-            modifier = Modifier.size(24.dp),
         )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                color = if (enabled) {
-                    MaterialTheme.colorScheme.onSurface
-                } else {
-                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                },
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                    alpha = if (enabled) 1f else 0.5f,
-                ),
-            )
-        }
     }
 }
