@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,6 +57,7 @@ fun ShowCardDialog(
     card: LoyaltyCard,
     onDismiss: () -> Unit,
     onEdit: () -> Unit,
+    onShare: () -> Unit,
 ) {
     val context = LocalContext.current
     val background = Color(card.colorArgb)
@@ -150,7 +152,8 @@ fun ShowCardDialog(
             }
         },
         confirmButton = {
-            // Карандаш — у левого края, «Готово» — у правого, на одном уровне
+            // Карандаш и «поделиться» — у левого края, «Готово» — у правого,
+            // на одном уровне.
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -159,6 +162,13 @@ fun ShowCardDialog(
                     Icon(
                         imageVector = Icons.Filled.Edit,
                         contentDescription = "Редактировать карту",
+                        tint = foreground,
+                    )
+                }
+                IconButton(onClick = onShare) {
+                    Icon(
+                        imageVector = Icons.Filled.Share,
+                        contentDescription = "Поделиться картой",
                         tint = foreground,
                     )
                 }

@@ -1,6 +1,8 @@
 package ru.kopchan.cardloyal
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -23,12 +26,17 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ConfirmationNumber
+import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.QrCode
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -38,14 +46,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,8 +71,11 @@ import androidx.compose.ui.text.style.LineHeightStyle
 
 /**
  * Главный экран: сетка карт в два столбца, отсортированных
- * по убыванию использования. Тап — показать код и засчитать использование,
- * долгое нажатие — сразу открыть редактирование карты.
+ * по убыванию использования. Тап — показать код и засчитать использование.
+ * Долгое нажатие включает режим редактирования: карта сразу выделяется,
+ * один раз вибрирует телефон, у карт появляются кружки выбора, а снизу —
+ * меню batch-действий (группа, удаление, экспорт). В этом режиме тап по карте
+ * переключает галочку, а не открывает код.
  *
  * Шапка — первый элемент скролл-контейнера и прокручивается вместе с картами:
  * она не закреплена к верху экрана и не сворачивается. Если групп нет,
@@ -76,10 +92,19 @@ fun HomeScreen(
     onGroupSelected: (String?) -> Unit,
     onScanClick: () -> Unit,
     onUseCard: (LoyaltyCard) -> Unit,
-    onEditRequest: (LoyaltyCard) -> Unit,
+    selectionMode: Boolean,
+    selectedIds: Set<String>,
+    onEnterSelection: (LoyaltyCard) -> Unit,
+    onToggleSelection: (LoyaltyCard) -> Unit,
+    onExitSelection: () -> Unit,
+    onSelectAll: (List<String>) -> Unit,
+    onAddGroup: () -> Unit,
+    onDeleteSelected: () -> Unit,
+    onExportSelected: () -> Unit,
 ) {
     val gridState = rememberLazyGridState()
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val haptics = LocalHapticFeedback.current
     val groups = CardStore.sortedGroups(cards)
     val visibleCards = if (selectedGroup == null) {
         cards
@@ -89,11 +114,29 @@ fun HomeScreen(
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             floatingActionButton = {
-                ExtendedFloatingActionButton(
-                    onClick = onScanClick,
-                    icon = { Icon(Icons.Filled.QrCodeScanner, contentDescription = null) },
-                    text = { Text("Сканировать") },
-                )
+                // В режиме выбора кнопка «Сканировать» не нужна и мешала бы
+                // нижнему меню действий.
+                if (!selectionMode) {
+                    ExtendedFloatingActionButton(
+                        onClick = onScanClick,
+                        icon = { Icon(Icons.Filled.QrCodeScanner, contentDescription = null) },
+                        text = { Text("Сканировать") },
+                    )
+                }
+            },
+            bottomBar = {
+                if (selectionMode) {
+                    SelectionActionBar(
+                        selectedCount = selectedIds.size,
+                        totalVisible = visibleCards.size,
+                        onSelectAll = { onSelectAll(visibleCards.map { it.id }) },
+                        onClearSelection = { onSelectAll(emptyList()) },
+                        onAddGroup = onAddGroup,
+                        onDelete = onDeleteSelected,
+                        onExport = onExportSelected,
+                        onDone = onExitSelection,
+                    )
+                }
             },
         ) { innerPadding ->
             if (cards.isEmpty()) {
@@ -116,11 +159,15 @@ fun HomeScreen(
                     columns = GridCells.Fixed(2),
                     contentPadding = PaddingValues(
                         top = innerPadding.calculateTopPadding(),
-                        // Scaffold не включает FAB в innerPadding: отступ по высоте
-                        // кнопки «Сканировать» (56.dp) + её нижний отступ (16.dp),
-                        // чтобы кнопка не перекрывала последнюю карту, плюс зазор
-                        // как между картами (12.dp).
-                        bottom = innerPadding.calculateBottomPadding() + 56.dp + 16.dp + 12.dp,
+                        // Scaffold учитывает bottomBar в innerPadding. Без меню
+                        // выбора добавляем место под FAB: его высота (56.dp) +
+                        // нижний отступ (16.dp) + зазор между картами (12.dp),
+                        // чтобы кнопка не перекрывала последнюю карту.
+                        bottom = if (selectionMode) {
+                            innerPadding.calculateBottomPadding() + 12.dp
+                        } else {
+                            innerPadding.calculateBottomPadding() + 56.dp + 16.dp + 12.dp
+                        },
                     ),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -196,8 +243,18 @@ fun HomeScreen(
                             } else {
                                 Modifier.padding(end = 16.dp)
                             },
-                            onClick = { onUseCard(card) },
-                            onLongClick = { onEditRequest(card) },
+                            onClick = {
+                                if (selectionMode) onToggleSelection(card) else onUseCard(card)
+                            },
+                            onLongClick = {
+                                if (!selectionMode) {
+                                    // Одна вибрация на вход в режим редактирования.
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onEnterSelection(card)
+                                }
+                            },
+                            selecting = selectionMode,
+                            selected = card.id in selectedIds,
                         )
                     }
                 }
@@ -272,6 +329,8 @@ private fun CardItem(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    selecting: Boolean = false,
+    selected: Boolean = false,
 ) {
     val background = Color(card.colorArgb)
     val foreground = Color(textColorFor(card.colorArgb).toLong())
@@ -285,72 +344,231 @@ private fun CardItem(
             .height(130.dp)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            // Название и группы идут плотной колонкой (фиксированный зазор
-            // между ними), а счётчик использований прижат к низу карточки.
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(verticalAlignment = Alignment.Top) {
-                    Icon(
-                        imageVector = if (isQr) Icons.Filled.QrCode else Icons.Filled.ConfirmationNumber,
-                        contentDescription = null,
-                        tint = foreground,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = card.name,
-                        color = foreground,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 15.sp,
-                        maxLines = if (card.groups.isEmpty()) 3 else 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                // Группы карты — компактные капсулы: фон капсулы = цвет текста
-                // карточки; фиксированная низкая высота вместо больших полей.
-                if (groups.isNotEmpty()) {
-                    GroupCapsuleRow(
-                        groups = groups,
-                        capsuleBackground = foreground,
-                        capsuleContent = background,
-                    )
-                }
-            }
-            if (card.belonging.isNotBlank() || card.usageCount > 0) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (card.belonging.isNotBlank()) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                // Название и группы идут плотной колонкой (фиксированный зазор
+                // между ними), а счётчик использований прижат к низу карточки.
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.Top,
+                        // В режиме выбора справа сверху — кружок галочки,
+                        // поэтому название не заезжает под него.
+                        modifier = Modifier.padding(end = if (selecting) 28.dp else 0.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (isQr) Icons.Filled.QrCode else Icons.Filled.ConfirmationNumber,
+                            contentDescription = null,
+                            tint = foreground,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
                         Text(
-                            text = card.belonging,
-                            color = foreground.copy(alpha = 0.85f),
-                            fontSize = 12.sp,
-                            maxLines = 1,
+                            text = card.name,
+                            color = foreground,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp,
+                            maxLines = if (card.groups.isEmpty()) 3 else 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                    } else {
-                        Spacer(Modifier.weight(1f))
                     }
-                    if (card.usageCount > 0) {
-                        Text(
-                            text = "${card.usageCount}x",
-                            color = foreground.copy(alpha = 0.85f),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(start = 6.dp),
+                    // Группы карты — компактные капсулы: фон капсулы = цвет текста
+                    // карточки; фиксированная низкая высота вместо больших полей.
+                    if (groups.isNotEmpty()) {
+                        GroupCapsuleRow(
+                            groups = groups,
+                            capsuleBackground = foreground,
+                            capsuleContent = background,
                         )
                     }
                 }
+                if (card.belonging.isNotBlank() || card.usageCount > 0) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (card.belonging.isNotBlank()) {
+                            Text(
+                                text = card.belonging,
+                                color = foreground.copy(alpha = 0.85f),
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                        } else {
+                            Spacer(Modifier.weight(1f))
+                        }
+                        if (card.usageCount > 0) {
+                            Text(
+                                text = "${card.usageCount}x",
+                                color = foreground.copy(alpha = 0.85f),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(start = 6.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            if (selecting) {
+                SelectionMark(
+                    selected = selected,
+                    foreground = foreground,
+                    background = background,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp),
+                )
             }
         }
+    }
+}
+
+/**
+ * Кружок выбора в правом верхнем углу карточки: пустой контур или залитый
+ * с галочкой. Хитбокс чуть больше видимого круга — удобнее попадать пальцем.
+ */
+@Composable
+private fun SelectionMark(
+    selected: Boolean,
+    foreground: Color,
+    background: Color,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .size(26.dp)
+            .clip(CircleShape)
+            .background(if (selected) foreground else background.copy(alpha = 0.35f))
+            .border(2.dp, foreground, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (selected) {
+            Icon(
+                imageVector = Icons.Filled.Check,
+                contentDescription = "Выбрана",
+                tint = background,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
+
+/**
+ * Нижнее меню режима редактирования. Слева — сколько карт выбрано и быстрые
+ * «Все» / «Снять», справа — действия: группа, удаление, экспорт и выход.
+ */
+@Composable
+private fun SelectionActionBar(
+    selectedCount: Int,
+    totalVisible: Int,
+    onSelectAll: () -> Unit,
+    onClearSelection: () -> Unit,
+    onAddGroup: () -> Unit,
+    onDelete: () -> Unit,
+    onExport: () -> Unit,
+    onDone: () -> Unit,
+) {
+    val hasSelection = selectedCount > 0
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        tonalElevation = 3.dp,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.padding(start = 8.dp)) {
+                Text(
+                    text = if (hasSelection) "Выбрано: $selectedCount" else "Выберите карты",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = if (hasSelection && selectedCount == totalVisible) {
+                        "Снять выделение"
+                    } else {
+                        "Выбрать все ($totalVisible)"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clickable(
+                        onClick = if (hasSelection && selectedCount == totalVisible) {
+                            onClearSelection
+                        } else {
+                            onSelectAll
+                        },
+                    ),
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            SelectionAction(
+                icon = Icons.Filled.CreateNewFolder,
+                label = "Группа",
+                enabled = hasSelection,
+                onClick = onAddGroup,
+            )
+            SelectionAction(
+                icon = Icons.Filled.Delete,
+                label = "Удалить",
+                enabled = hasSelection,
+                onClick = onDelete,
+            )
+            SelectionAction(
+                icon = Icons.Filled.Share,
+                label = "Экспорт",
+                enabled = hasSelection,
+                onClick = onExport,
+            )
+            TextButton(onClick = onDone) {
+                Text("Готово")
+            }
+        }
+    }
+}
+
+/** Кнопка нижнего меню: иконка с подписью, гаснет без выбранных карт. */
+@Composable
+private fun SelectionAction(
+    icon: ImageVector,
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val color = if (enabled) {
+        MaterialTheme.colorScheme.onSurface
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    }
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = color,
+            modifier = Modifier.size(22.dp),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = color,
+            fontSize = 10.sp,
+            maxLines = 1,
+        )
     }
 }
 
