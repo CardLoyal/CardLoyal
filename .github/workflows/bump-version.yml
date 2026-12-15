@@ -1,0 +1,153 @@
+name: Bump & Release
+
+# Ручной бамп версии: обновляет versionCode/versionName, коммитит
+# "release: X.Y.Z" в main и сразу запускает Release. Обычный путь — бамп в PR;
+# этот workflow нужен, чтобы выпустить релиз без локальной правки файла.
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Что поднять, если version не задан'
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+        default: patch
+      version:
+        description: 'Явная версия X.Y.Z (переопределяет bump)'
+        required: false
+        type: string
+      dry_run:
+        description: 'Только показать версию, без коммита и Release'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: bump-version
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    name: Поднять версию и запустить Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Проверить ветку
+        run: |
+          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            echo "::error::Bump & Release запускается только из main."
+            exit 1
+          fi
+
+      - name: Поднять версию
+        id: version
+        env:
+          INPUT_BUMP: ${{ inputs.bump }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+
+          file="app/build.gradle.kts"
+          current_name=$(sed -nE 's/.*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$file" | head -n1)
+          current_code=$(sed -nE 's/.*versionCode[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' "$file" | head -n1)
+          if [ -z "$current_name" ] || [ -z "$current_code" ]; then
+            echo "::error::Не найдены versionName/versionCode в $file."
+            exit 1
+          fi
+          if ! [[ "$current_name" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Текущий versionName не в формате X.Y.Z: $current_name."
+            exit 1
+          fi
+
+          requested="${INPUT_VERSION:-}"
+          requested="${requested#v}"
+          if [ -n "$requested" ]; then
+            new_name="$requested"
+          else
+            IFS=. read -r major minor patch <<< "$current_name"
+            case "${INPUT_BUMP:-patch}" in
+              major) major=$((major + 1)); minor=0; patch=0 ;;
+              minor) minor=$((minor + 1)); patch=0 ;;
+              patch) patch=$((patch + 1)) ;;
+              *) echo "::error::Неизвестный bump: ${INPUT_BUMP}"; exit 1 ;;
+            esac
+            new_name="$major.$minor.$patch"
+          fi
+
+          if ! [[ "$new_name" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Версия должна быть в формате X.Y.Z (сейчас: $new_name)."
+            exit 1
+          fi
+          highest=$(printf '%s\n%s\n' "$current_name" "$new_name" | sort -V | tail -n1)
+          if [ "$highest" != "$new_name" ] || [ "$new_name" = "$current_name" ]; then
+            echo "::error::Новая версия $new_name должна быть выше текущей $current_name."
+            exit 1
+          fi
+
+          new_code=$((current_code + 1))
+          echo "version=$new_name" >> "$GITHUB_OUTPUT"
+          echo "code=$new_code" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Версия"
+            echo ""
+            echo "- Было: \`$current_name\` ($current_code)"
+            echo "- Стало: \`$new_name\` ($new_code)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "${INPUT_DRY_RUN:-false}" = "true" ]; then
+            echo "Dry run: файлы не меняются, Release не запускается."
+            exit 0
+          fi
+
+          sed -i -E "s/versionCode = [0-9]+/versionCode = $new_code/" "$file"
+          sed -i -E "s/versionName = \"[^\"]+\"/versionName = \"$new_name\"/" "$file"
+          code_count=$(grep -c "versionCode = $new_code" "$file" || true)
+          name_count=$(grep -c "versionName = \"$new_name\"" "$file" || true)
+          if [ "$code_count" -ne 1 ] || [ "$name_count" -ne 1 ]; then
+            echo "::error::Не удалось обновить версию в $file."
+            exit 1
+          fi
+          git diff -- "$file"
+
+      - name: "Коммит release: X.Y.Z"
+        if: ${{ !inputs.dry_run }}
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/build.gradle.kts
+          if git diff --cached --quiet; then
+            echo "::error::Версия не изменилась."
+            exit 1
+          fi
+          git commit -m "release: $VERSION"
+          git push origin HEAD:main
+
+      - name: Запустить Release
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref main
+          {
+            echo ""
+            echo "Release поставлен в очередь:"
+            echo "https://github.com/$GITHUB_REPOSITORY/actions/workflows/release.yml"
+          } >> "$GITHUB_STEP_SUMMARY"
