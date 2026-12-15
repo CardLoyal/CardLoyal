@@ -3,8 +3,28 @@ name: Tests
 on:
   push:
     branches: [main]
+    paths:
+      - 'app/**'
+      - 'chiptextfield/**'
+      - 'gradle/**'
+      - 'gradlew'
+      - 'gradlew.bat'
+      - 'settings.gradle.kts'
+      - 'build.gradle.kts'
+      - 'gradle.properties'
+      - '.github/workflows/tests.yml'
   pull_request:
     branches: [main]
+    paths:
+      - 'app/**'
+      - 'chiptextfield/**'
+      - 'gradle/**'
+      - 'gradlew'
+      - 'gradlew.bat'
+      - 'settings.gradle.kts'
+      - 'build.gradle.kts'
+      - 'gradle.properties'
+      - '.github/workflows/tests.yml'
   workflow_dispatch:
 
 permissions:
