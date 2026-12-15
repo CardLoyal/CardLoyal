@@ -26,7 +26,8 @@ import androidx.lifecycle.LifecycleOwner
 class MainActivity : ComponentActivity() {
 
     /**
-     * Ссылка-приглашение (`cardloyal://import?json=…`), по которой запустили
+     * Ссылка-приглашение (`https://cardloyal.github.io/import?json=…` или
+     * старая `cardloyal://import?json=…`), по которой запустили
      * приложение. Читается из Compose: если ссылка пришла при уже открытом
      * приложении, [onNewIntent] обновляет состояние — диалог импорта появится
      * без перезапуска.

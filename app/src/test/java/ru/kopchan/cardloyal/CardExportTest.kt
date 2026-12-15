@@ -1,6 +1,7 @@
 package ru.kopchan.cardloyal
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -89,8 +90,13 @@ class CardExportTest {
         val source = card(name = "Лента", code = "QR-Кириллица 1")
         val link = CardExport.deeplink(source)
 
-        assertTrue(link.startsWith("cardloyal://"))
-        // JSON виден в ссылке после декодирования — это не бинарный блоб.
+        assertTrue(link.startsWith("https://cardloyal.github.io/import?d="))
+        val payload = link.substringAfter("?d=")
+        assertFalse(payload.contains('%'))
+        assertFalse(payload.contains('+'))
+        assertFalse(payload.contains('/'))
+        assertFalse(payload.contains('='))
+        // JSON виден после распаковки — это не бинарный блоб.
         val json = CardExport.extractJson(link)
         assertNotNull(json)
         assertTrue(json!!.contains("\"name\":\"Лента\""))
@@ -99,6 +105,26 @@ class CardExportTest {
         assertNotNull(restored)
         assertEquals("Лента", restored!!.first().name)
         assertEquals("QR-Кириллица 1", restored.first().code)
+    }
+
+    @Test
+    fun compressedLinkShorterThanPercentEncodedJson() {
+        val cards = listOf(
+            card(name = "Лента", code = "4600123456789"),
+            card(name = "Магнит", code = "4600987654321"),
+        )
+        val compressed = CardExport.deeplink(cards)
+        val legacy = "https://cardloyal.github.io/import?json=" +
+                CardExport.percentEncode(CardExport.toJson(cards, pretty = false))
+        assertTrue(compressed.length < legacy.length)
+    }
+
+    @Test
+    fun customSchemeWithCompressedPayload() {
+        val inner = CardExport.encodePayload(CardExport.toJson(listOf(card(name = "Новая схема")), pretty = false))
+        val restored = CardExport.fromLink("cardloyal://import?d=$inner")
+        assertNotNull(restored)
+        assertEquals("Новая схема", restored!!.first().name)
     }
 
     @Test
@@ -114,6 +140,15 @@ class CardExportTest {
         val restored = CardExport.fromLink(link)
         assertNotNull(restored)
         assertEquals("Магнит", restored!!.first().name)
+    }
+
+    @Test
+    fun customSchemeStillAccepted() {
+        val inner = CardExport.toJson(listOf(card(name = "Старая схема")), pretty = false)
+        val link = "cardloyal://import?json=" + CardExport.percentEncode(inner)
+        val restored = CardExport.fromLink(link)
+        assertNotNull(restored)
+        assertEquals("Старая схема", restored!!.first().name)
     }
 
     @Test

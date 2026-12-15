@@ -2,7 +2,10 @@ package ru.kopchan.cardloyal
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.util.Locale
+import java.util.zip.Deflater
+import java.util.zip.Inflater
 
 /**
  * Обмен картами: читаемый JSON, ссылка-приглашение и разбор импорта.
@@ -20,18 +23,23 @@ import java.util.Locale
  * вручную). Неизвестные поля игнорируются, отсутствующие — заполняются
  * значениями по умолчанию, чтобы файл из будущей версии не ломал импорт.
  *
- * Ссылка-приглашение — `cardloyal://import?json=<percent-encoded json>`:
- * внутри обычный JSON, поэтому её можно прочитать глазами после декодирования
- * и она не требует сервера.
+ * Ссылка-приглашение — `https://cardloyal.github.io/import?d=<base64url>`:
+ * JSON сжимается deflate и кодируется base64url, поэтому в URL нет `%`-кодировок
+ * и ссылка заметно короче. Кастомная схема `cardloyal://import?d=…` работает
+ * так же; старые ссылки `...?json=<percent-encoded>` по-прежнему принимаются.
+ * Если приложение не установлено, https-ссылка откроет страницу на GitHub Pages
+ * с кнопкой установки.
  */
 object CardExport {
 
     const val SCHEMA = 1
 
     private const val APP_NAME = "CardLoyal"
-    private const val LINK_SCHEME = "cardloyal"
-    private const val LINK_HOST = "import"
-    private const val JSON_PARAM = "json"
+    private const val LINK_BASE = "https://cardloyal.github.io/import"
+    private const val DATA_PARAM = "d"
+    private const val LEGACY_DATA_PARAM = "data"
+    private const val LEGACY_JSON_PARAM = "json"
+    private const val OLD_SCHEME = "cardloyal"
 
     /** JSON всех карт: [pretty] — с отступами для файла, иначе компактно. */
     fun toJson(cards: List<LoyaltyCard>, pretty: Boolean = true): String {
@@ -67,17 +75,17 @@ object CardExport {
         return cards
     }
 
-    /** Ссылка-приглашение со всеми картами (JSON закодирован в query). */
+    /** Ссылка-приглашение со всеми картами (сжатый JSON в base64url). */
     fun deeplink(cards: List<LoyaltyCard>): String =
-        "$LINK_SCHEME://$LINK_HOST?$JSON_PARAM=" + percentEncode(toJson(cards, pretty = false))
+        "$LINK_BASE?$DATA_PARAM=" + encodePayload(toJson(cards, pretty = false))
 
     /** Ссылка-приглашение для одной карты. */
     fun deeplink(card: LoyaltyCard): String = deeplink(listOf(card))
 
     /**
-     * Карты из ссылки-приглашения; null — если ссылка не наша или JSON битый.
-     * Понимает и `cardloyal://import?json=…`, и будущий
-     * `https://cardloyal.github.io/…?json=…`.
+     * Карты из ссылки-приглашения; null — если ссылка не наша или данные битые.
+     * Понимает и новый `?d=<base64url>`, и старый `?json=<percent-encoded>`,
+     * и на https-домене, и на схеме `cardloyal:`.
      */
     fun fromLink(url: String): List<LoyaltyCard>? {
         if (!isOurLink(url)) return null
@@ -88,22 +96,135 @@ object CardExport {
     /** Ссылка ведёт в CardLoyal (схема cardloyal: или домен приложения). */
     fun isOurLink(url: String): Boolean {
         val lower = url.trim().lowercase(Locale.ROOT)
-        return lower.startsWith("$LINK_SCHEME:") ||
+        return lower.startsWith("$OLD_SCHEME:") ||
                 lower.startsWith("https://cardloyal.github.io") ||
                 lower.startsWith("http://cardloyal.github.io")
     }
 
-    /** Значение параметра `json` из URL, уже раскодированное. */
+    /**
+     * JSON из ссылки: сначала новый `?d=` (deflate + base64url), затем
+     * `?data=`, в конце — старый `?json=` с percent-кодированием.
+     */
     internal fun extractJson(url: String): String? {
-        val marker = "$JSON_PARAM="
-        val start = url.indexOf(marker)
-        if (start < 0) return null
-        var raw = url.substring(start + marker.length)
-        val amp = raw.indexOf('&')
-        if (amp >= 0) raw = raw.substring(0, amp)
-        raw = raw.substringBefore('#')
-        if (raw.isEmpty()) return null
-        return percentDecode(raw)
+        queryParam(url, DATA_PARAM)?.let { payload ->
+            decodePayload(payload)?.let { return it }
+        }
+        queryParam(url, LEGACY_DATA_PARAM)?.let { payload ->
+            decodePayload(payload)?.let { return it }
+        }
+        val legacy = queryParam(url, LEGACY_JSON_PARAM) ?: return null
+        if (legacy.isEmpty()) return null
+        return percentDecode(legacy)
+    }
+
+    /** JSON → deflate (raw) → base64url без `=`, `+`, `/` и `%`. */
+    internal fun encodePayload(json: String): String {
+        val deflater = Deflater(Deflater.BEST_COMPRESSION, true)
+        try {
+            deflater.setInput(json.toByteArray(Charsets.UTF_8))
+            deflater.finish()
+            val out = ByteArrayOutputStream(json.length / 2 + 64)
+            val buffer = ByteArray(1024)
+            while (!deflater.finished()) {
+                val count = deflater.deflate(buffer)
+                if (count <= 0) break
+                out.write(buffer, 0, count)
+            }
+            return base64UrlEncode(out.toByteArray())
+        } finally {
+            deflater.end()
+        }
+    }
+
+    /** base64url → inflate (raw) → JSON; null для битых данных. */
+    internal fun decodePayload(payload: String): String? {
+        val bytes = base64UrlDecode(payload) ?: return null
+        val inflater = Inflater(true)
+        try {
+            inflater.setInput(bytes)
+            val out = ByteArrayOutputStream(bytes.size * 2 + 64)
+            val buffer = ByteArray(1024)
+            while (!inflater.finished()) {
+                val count = inflater.inflate(buffer)
+                if (count <= 0) break
+                out.write(buffer, 0, count)
+            }
+            return out.toString(Charsets.UTF_8.name())
+        } catch (e: Exception) {
+            return null
+        } finally {
+            inflater.end()
+        }
+    }
+
+    /** Значение query-параметра без зависимости от android.net.Uri. */
+    private fun queryParam(url: String, name: String): String? {
+        val query = url.substringAfter('?', missingDelimiterValue = "")
+        if (query.isEmpty()) return null
+        return query.split('&').firstNotNullOfOrNull { pair ->
+            if (pair.substringBefore('=') == name) pair.substringAfter('=', "") else null
+        }?.substringBefore('#')
+    }
+
+    private const val BASE64URL =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+    /** base64url без padding (RFC 4648 §5). */
+    internal fun base64UrlEncode(bytes: ByteArray): String {
+        val out = StringBuilder((bytes.size * 4 + 2) / 3)
+        var index = 0
+        while (index + 2 < bytes.size) {
+            val value = ((bytes[index].toInt() and 0xFF) shl 16) or
+                    ((bytes[index + 1].toInt() and 0xFF) shl 8) or
+                    (bytes[index + 2].toInt() and 0xFF)
+            out.append(BASE64URL[(value ushr 18) and 63])
+            out.append(BASE64URL[(value ushr 12) and 63])
+            out.append(BASE64URL[(value ushr 6) and 63])
+            out.append(BASE64URL[value and 63])
+            index += 3
+        }
+        when (bytes.size - index) {
+            1 -> {
+                val value = (bytes[index].toInt() and 0xFF) shl 16
+                out.append(BASE64URL[(value ushr 18) and 63])
+                out.append(BASE64URL[(value ushr 12) and 63])
+            }
+            2 -> {
+                val value = ((bytes[index].toInt() and 0xFF) shl 16) or
+                        ((bytes[index + 1].toInt() and 0xFF) shl 8)
+                out.append(BASE64URL[(value ushr 18) and 63])
+                out.append(BASE64URL[(value ushr 12) and 63])
+                out.append(BASE64URL[(value ushr 6) and 63])
+            }
+        }
+        return out.toString()
+    }
+
+    /** base64url → байты; null при недопустимых символах. */
+    internal fun base64UrlDecode(value: String): ByteArray? {
+        val clean = value.trim().substringBefore('#')
+        if (clean.isEmpty()) return null
+        val out = ByteArrayOutputStream(clean.length * 3 / 4 + 8)
+        var buffer = 0
+        var bits = 0
+        for (char in clean) {
+            if (char == '=') break
+            val digit = when {
+                char in 'A'..'Z' -> char - 'A'
+                char in 'a'..'z' -> char - 'a' + 26
+                char in '0'..'9' -> char - '0' + 52
+                char == '-' || char == '+' -> 62
+                char == '_' || char == '/' -> 63
+                else -> return null
+            }
+            buffer = (buffer shl 6) or digit
+            bits += 6
+            if (bits >= 8) {
+                bits -= 8
+                out.write((buffer ushr bits) and 0xFF)
+            }
+        }
+        return out.toByteArray()
     }
 
     /** ARGB → "#RRGGBB" (альфа не выгружается: карточка всегда непрозрачная). */

@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 <#
 .SYNOPSIS
     Интерактивная настройка подписи release-сборки CardLoyal.
@@ -12,13 +12,13 @@
     powershell -ExecutionPolicy Bypass -File scripts/setup-release-signing.ps1
 
 .EXAMPLE
-    pwsh -File scripts/setup-release-signing.ps1 -Repo Kopchan/CardLoyal -NoSecrets
+    pwsh -File scripts/setup-release-signing.ps1 -Repo CardLoyal/CardLoyal -NoSecrets
 #>
 [CmdletBinding()]
 param(
     [string]$Keystore = "release.keystore",
     [string]$Alias = "cardloyal",
-    [string]$Repo = "Kopchan/CardLoyal",
+    [string]$Repo = "CardLoyal/CardLoyal",
     [string]$DistinguishedName = "CN=CardLoyal, O=Kopchan, C=RU",
     [switch]$Force,
     [switch]$NoSecrets,
