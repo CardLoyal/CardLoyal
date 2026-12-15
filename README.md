@@ -29,11 +29,12 @@
 покажет его крупным планом, когда понадобится. Список сортируется по частоте
 использования, так что самые любимые магазины — всегда наверху.
 
-## Экранные снимки
-
-| Список карт | Показ на кассе | Редактирование |
-|:---:|:---:|:---:|
-| <img src="docs/screenshots/home.png" width="240" alt="Список карт"> | <img src="docs/screenshots/show-card.png" width="240" alt="Показ QR-кода"> | <img src="docs/screenshots/edit-card.png" width="240" alt="Редактирование карты"> |
+<p align="center">
+  <img src="docs/screenshots/home.png" width="200" alt="Список карт">
+  <img src="docs/screenshots/show-card.png" width="200" alt="Показ QR-кода">
+  <img src="docs/screenshots/edit-card.png" width="200" alt="Редактирование карты">
+  <img src="docs/screenshots/share-cards.png" width="200" alt="Экспорт карт">
+</p>
 
 ## Скачать
 
