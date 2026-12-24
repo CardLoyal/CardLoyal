@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
@@ -162,6 +163,7 @@ private fun App(lifecycleOwner: LifecycleOwner, activity: MainActivity, cards: S
         }
     }
 
+    val gridState = rememberLazyGridState()
     if (scanning) {
         ScanScreen(
             lifecycleOwner = lifecycleOwner,
@@ -175,8 +177,9 @@ private fun App(lifecycleOwner: LifecycleOwner, activity: MainActivity, cards: S
                 pendingImport = imported
             },
         )
-    } else {
+    } else if (scannedCode == null && editTarget == null) {
         HomeScreen(
+            gridState = gridState,
             cards = cards.toList(),
             selectedGroup = selectedGroup,
             onGroupSelected = { group ->
@@ -220,14 +223,14 @@ private fun App(lifecycleOwner: LifecycleOwner, activity: MainActivity, cards: S
         )
     }
 
-    // Диалог добавления новой карты после сканирования
+    // Добавление и повторное сканирование карты.
     scannedCode?.let { scanned ->
         val existing = cards.firstOrNull { it.code == scanned.code }
         // Матрица не нужна, если код штатный: он и так воспроизводится точно.
         val reusableQr = existing?.qr?.takeIf {
             it.matrix == null || QrAnalyzer.isUsableMatrix(it, scanned.code)
         }
-        AddCardDialog(
+        CardEditorScreen(
             code = scanned.code,
             format = scanned.format,
             qr = scanned.qr ?: reusableQr,
@@ -303,9 +306,9 @@ private fun App(lifecycleOwner: LifecycleOwner, activity: MainActivity, cards: S
         )
     }
 
-    // Диалог редактирования существующей карты (тот же, что и после сканирования)
+    // Редактирование существующей карты.
     editTarget?.let { card ->
-        AddCardDialog(
+        CardEditorScreen(
             code = card.code,
             format = card.format,
             qr = card.qr,

@@ -25,7 +25,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -87,6 +87,7 @@ import androidx.compose.ui.text.style.LineHeightStyle
  */
 @Composable
 fun HomeScreen(
+    gridState: LazyGridState,
     cards: List<LoyaltyCard>,
     selectedGroup: String?,
     onGroupSelected: (String?) -> Unit,
@@ -102,7 +103,6 @@ fun HomeScreen(
     onDeleteSelected: () -> Unit,
     onExportSelected: () -> Unit,
 ) {
-    val gridState = rememberLazyGridState()
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val haptics = LocalHapticFeedback.current
     val usage = remember(cards) { CardStore.groupUsage(cards) }
