@@ -1,6 +1,8 @@
 package ru.kopchan.cardloyal
 
 import com.google.zxing.EncodeHintType
+import com.google.zxing.common.BitMatrix
+import com.google.zxing.qrcode.decoder.Decoder
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import com.google.zxing.qrcode.encoder.Encoder
 import org.junit.Assert.assertEquals
@@ -15,6 +17,90 @@ import org.junit.Test
  * в центре даёт «правки», сильно изменённый код — проприетарный.
  */
 class QrAnalyzerTest {
+
+    @Test
+    fun cameraDoesNotCombineDifferentCodesOrMasks() {
+        val frames = QrFrames()
+        val info = QrInfo(2, "M", 1, "BYTE", anomalies = 5)
+        repeat(4) { assertNull(frames.accept("A", info)) }
+        repeat(4) { assertNull(frames.accept("B", info)) }
+        repeat(4) { assertNull(frames.accept("B", info.copy(mask = 2))) }
+        assertEquals(2, frames.accept("B", info.copy(mask = 2))!!.qr!!.mask)
+        repeat(5) { assertNull(frames.accept("C", null)) }
+        assertEquals(ScannedCode("C", "QR_CODE"), frames.accept("C", null))
+    }
+
+    @Test
+    fun compactVersionOneSurvivesScanAndSharingModuleForModule() {
+        // Многосегментный поток помещается в v1-M, один BYTE-сегмент — нет.
+        val code = "1234567890123456a"
+        val original = Encoder.encode(
+            code, ErrorCorrectionLevel.M, mapOf(EncodeHintType.QR_COMPACT to true),
+        ).matrix
+        assertEquals(21, original.width)
+        val bits = BitMatrix(original.width)
+        for (y in 0 until bits.height) for (x in 0 until bits.width) {
+            if (original.get(x, y).toInt() == 1) bits.set(x, y)
+        }
+        val info = requireNotNull(QrAnalyzer.analyzeMatrix(bits, code))
+        assertTrue(info.isProprietary)
+        assertTrue(QrAnalyzer.isUsableMatrix(info, code))
+        val card = LoyaltyCard(name = "Тест", code = code, format = "QR_CODE", colorArgb = 0xff000000, qr = info)
+        val restored = CardExport.fromLink(CardExport.deeplink(card))!!.single()
+        assertEquals(bits, QrAnalyzer.unpackMatrix(restored.qr!!.matrix!!))
+        assertEquals(bits, renderedModules(restored.code, restored.qr))
+    }
+
+    private fun renderedModules(code: String, info: QrInfo): BitMatrix {
+        val image = requireNotNull(CodeRenderer.renderMatrix(code, "QR_CODE", info))
+        val modules = BitMatrix(info.dimension)
+        val scale = image.width / (info.dimension + 2)
+        val start = (image.width - info.dimension * scale) / 2 + scale / 2
+        for (y in 0 until modules.height) for (x in 0 until modules.width) {
+            if (image[start + x * scale, start + y * scale]) modules.set(x, y)
+        }
+        return modules
+    }
+
+    @Test
+    fun onlyThreeFindersChangeWhenRenderingStoredQr() {
+        val text = "sample.example"
+        val info = QrInfo(2, "M", 0, "BYTE")
+        val expected = renderedModules(text, info)
+        // Отличие от штатного энкодера за пределами маркеров должно сохраниться.
+        expected.flip(12, 12)
+        val styled = expected.clone()
+        val circle = listOf("0011100", "0100010", "1011101", "1011101", "1011101", "0100010", "0011100")
+        val far = styled.width - 7
+        for ((left, top) in listOf(0 to 0, far to 0, 0 to far)) {
+            for (y in 0..6) for (x in 0..6) {
+                if (circle[y][x] == '1') styled.set(left + x, top + y)
+                else styled.unset(left + x, top + y)
+            }
+        }
+        styled.set(far + 1, 3)
+        val stored = info.copy(matrix = QrAnalyzer.packMatrix(styled))
+        val actual = renderedModules(text, stored)
+        assertEquals(expected, actual)
+        assertEquals(text, Decoder().decode(actual).text)
+        assertEquals(styled, QrAnalyzer.unpackMatrix(stored.matrix!!))
+    }
+
+    @Test
+    fun cyrillicSurvivesRenderingAndAnalysis() {
+        val text = "Карта 123"
+        val info = QrInfo(3, "M", 4, "BYTE")
+        val bits = renderedModules(text, info)
+        assertEquals(text, Decoder().decode(bits.clone()).text)
+        assertEquals(info.copy(anomalies = 0), QrAnalyzer.analyzeMatrix(bits, text))
+    }
+
+    @Test
+    fun matrixFromAnotherCardIsNeverDisplayed() {
+        val info = QrInfo(3, "M", 4, "BYTE")
+        val other = QrAnalyzer.packMatrix(renderedModules("OTHER", info))
+        assertEquals("TEST", Decoder().decode(renderedModules("TEST", info.copy(matrix = other))).text)
+    }
 
     /** Рисует матрицу QR на белом фоне (масштаб + тихая зона). */
     private fun render(
@@ -100,6 +186,8 @@ class QrAnalyzerTest {
         assertEquals(81, info.anomalies)
         assertNotNull(info.matrix)
         assertFalse(info.isProprietary)
+        val resolved = requireNotNull(QrAnalyzer.resolveFrames(List(5) { info }, content))
+        assertEquals(QrAnalyzer.unpackMatrix(info.matrix!!), renderedModules(content, resolved))
         assertEquals(
             "QR буквенный v6-ecQ-m2, с правками: 81",
             QrAnalyzer.summaryRu(info),

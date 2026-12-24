@@ -3,6 +3,7 @@ package ru.kopchan.cardloyal
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.util.Locale
 import java.util.zip.Deflater
 import java.util.zip.Inflater
@@ -39,7 +40,19 @@ object CardExport {
     private const val DATA_PARAM = "d"
     private const val LEGACY_DATA_PARAM = "data"
     private const val LEGACY_JSON_PARAM = "json"
-    private const val OLD_SCHEME = "cardloyal"
+    internal const val MAX_IMPORT_BYTES = 8 * 1024 * 1024
+
+    fun fromStream(input: InputStream): List<LoyaltyCard> {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            require(out.size() + count <= MAX_IMPORT_BYTES) { "Файл больше 8 МБ" }
+            out.write(buffer, 0, count)
+        }
+        return fromJson(out.toString(Charsets.UTF_8.name()))
+    }
 
     /** JSON всех карт: [pretty] — с отступами для файла, иначе компактно. */
     fun toJson(cards: List<LoyaltyCard>, pretty: Boolean = true): String {
@@ -72,7 +85,8 @@ object CardExport {
             obj.toCard()?.let { cards += it }
         }
         if (cards.isEmpty()) throw IllegalArgumentException("В файле нет карт")
-        return cards
+        // Как и при повторном сканировании, идентификатор карты — точное значение кода.
+        return cards.distinctBy { it.code }
     }
 
     /** Ссылка-приглашение со всеми картами (сжатый JSON в base64url). */
@@ -95,10 +109,9 @@ object CardExport {
 
     /** Ссылка ведёт в CardLoyal (схема cardloyal: или домен приложения). */
     fun isOurLink(url: String): Boolean {
-        val lower = url.trim().lowercase(Locale.ROOT)
-        return lower.startsWith("$OLD_SCHEME:") ||
-                lower.startsWith("https://cardloyal.github.io") ||
-                lower.startsWith("http://cardloyal.github.io")
+        val target = url.substringBefore('?').trim().trimEnd('/').lowercase(Locale.ROOT)
+        return target == LINK_BASE || target == "http://cardloyal.github.io/import" ||
+            target == "cardloyal://import" || target == "cardloyal:import"
     }
 
     /**
@@ -146,7 +159,8 @@ object CardExport {
             val buffer = ByteArray(1024)
             while (!inflater.finished()) {
                 val count = inflater.inflate(buffer)
-                if (count <= 0) break
+                if (count == 0 && !inflater.finished()) return null
+                if (out.size() + count > MAX_IMPORT_BYTES) return null
                 out.write(buffer, 0, count)
             }
             return out.toString(Charsets.UTF_8.name())
@@ -250,6 +264,7 @@ object CardExport {
     private fun LoyaltyCard.toJson(): JSONObject = JSONObject().apply {
         put("name", name)
         put("code", code)
+        if (cardNumber.isNotBlank()) put("cardNumber", cardNumber)
         put("format", format)
         put("color", colorHex(colorArgb))
         put("groups", JSONArray(groups))
@@ -269,8 +284,9 @@ object CardExport {
     }
 
     private fun JSONObject.toCard(): LoyaltyCard? {
-        val code = optString("code").trim()
-        if (code.isEmpty()) return null
+        if (isNull("code")) return null
+        val code = optString("code")
+        if (code.isBlank()) return null
         val name = optString("name").trim().ifEmpty { "Карта" }
         val format = optString("format").trim().ifEmpty { "QR_CODE" }
         val color = parseColor(opt("color")?.toString())
@@ -287,6 +303,7 @@ object CardExport {
         return LoyaltyCard(
             name = name,
             code = code,
+            cardNumber = if (isNull("cardNumber")) "" else optString("cardNumber").trim(),
             format = format,
             colorArgb = color,
             usageCount = optInt("usageCount", 0).coerceAtLeast(0),
@@ -300,7 +317,7 @@ object CardExport {
     private fun JSONObject.toQrInfoOrNull(): QrInfo? {
         val version = optInt("version", optInt("v", 0))
         val ecLevel = optString("ecLevel", optString("ecc", ""))
-        if (version <= 0 || ecLevel.isEmpty()) return null
+        if (version !in 1..40 || ecLevel.isEmpty()) return null
         return QrInfo(
             version = version,
             ecLevel = ecLevel,

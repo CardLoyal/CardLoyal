@@ -101,7 +101,7 @@ fun DeleteCardsDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Удалить карты?") },
+        title = { Text(if (cards.size == 1) "Удалить карту?" else "Удалить карты?") },
         text = {
             Column {
                 Text(

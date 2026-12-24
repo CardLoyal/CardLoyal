@@ -64,6 +64,11 @@ data class ScannedCode(
     val qr: QrInfo? = null,
 )
 
+// ZXing молча заменяет символы вне Latin-1 на '?'. Для остальных сохраняем
+// штатное кодирование без дополнительного ECI-сегмента.
+internal fun charsetHints(content: String): Map<EncodeHintType, Any> =
+    if (content.any { it.code > 255 }) mapOf(EncodeHintType.CHARACTER_SET to "UTF-8") else emptyMap()
+
 object QrAnalyzer {
 
     /** Человекочитаемый режим кодирования. */
@@ -184,12 +189,12 @@ object QrAnalyzer {
             ?: return null
         val formatMask = format?.mask
 
-        // Маску подбираем сравнением с пересозданными кодами: та, что совпадает
-        // со снятой матрицей лучше всего, и есть маска оригинала.
+        // У нестандартного потока похожая матрица может иметь чужую маску.
+        // Если служебное поле прочитано, доверяем ему.
         var mask = formatMask ?: 0
         var expected = encode(content, ecLevel, version, mask)
         var anomalies = expected?.let { countAnomalies(it.matrix, bits) } ?: Int.MAX_VALUE
-        for (candidate in 0..7) {
+        if (formatMask == null) for (candidate in 0..7) {
             if (candidate == mask) continue
             val encoded = encode(content, ecLevel, version, candidate) ?: continue
             val diff = countAnomalies(encoded.matrix, bits)
@@ -268,8 +273,8 @@ object QrAnalyzer {
     /**
      * Итог по нескольким кадрам. Правки — только те модули, что расходятся с
      * пересозданным кодом во ВСЕХ кадрах: случайный шум сэмплирования в разных
-     * кадрах попадает в разные модули и отсеивается. Если правок мало — код
-     * штатный, показываем его без сохранения матрицы кадра.
+     * кадрах попадает в разные модули и отсеивается. Даже небольшие устойчивые
+     * отличия сохраняем: это может быть часть оригинального рисунка.
      */
     fun resolveFrames(frames: List<QrInfo>, content: String): QrInfo? {
         if (frames.isEmpty()) return null
@@ -289,7 +294,7 @@ object QrAnalyzer {
                 if (matrices.all { it.get(x, y) != dark }) consistent++
             }
         }
-        if (consistent * 16 <= base.dimension * base.dimension) return cleaned(base)
+        if (consistent == 0) return cleaned(base)
 
         // Правки устойчивы — показываем слитую матрицу кадров (без случайного шума).
         val packed = mergeMatrices(frames.mapNotNull { it.matrix })
@@ -308,7 +313,7 @@ object QrAnalyzer {
         Encoder.encode(
             content,
             ecLevel,
-            mapOf(
+            charsetHints(content) + mapOf(
                 EncodeHintType.QR_VERSION to version,
                 EncodeHintType.QR_MASK_PATTERN to mask,
             ),
@@ -368,9 +373,11 @@ object QrAnalyzer {
     }
 
     /** Сохранённая матрица QR читается как код [content] — её можно показывать. */
-    fun isUsableMatrix(qr: QrInfo?, content: String): Boolean {
-        val bits = unpackMatrix(qr?.matrix ?: return false) ?: return false
-        return decodesTo(bits, content)
+    fun isUsableMatrix(qr: QrInfo?, content: String): Boolean = verifiedMatrix(qr, content) != null
+
+    internal fun verifiedMatrix(qr: QrInfo?, content: String): BitMatrix? {
+        val bits = unpackMatrix(qr?.matrix ?: return null) ?: return null
+        return bits.takeIf { decodesTo(it, content) }
     }
 
     /** Результат декодирования модулей (матрица при этом не портится). */

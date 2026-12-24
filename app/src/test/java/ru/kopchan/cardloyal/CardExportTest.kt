@@ -10,6 +10,53 @@ import org.junit.Test
 /** Экспорт/импорт карт: JSON, ссылка-приглашение, разбор ссылок. */
 class CardExportTest {
 
+    @Test
+    fun manualNumberIsOnlyACaptionAndSurvivesSharing() {
+        val source = card(code = "2053000000001").copy(cardNumber = "0012 345-A")
+        val restored = CardExport.fromLink(CardExport.deeplink(source))!!.single()
+        assertEquals("Номер карты", restored.displayLabel)
+        assertEquals("0012 345-A", restored.displayValue)
+        assertEquals(source.code, restored.code)
+        assertEquals(source.qr, restored.qr)
+        assertEquals(
+            CodeRenderer.renderMatrix(source.code, source.format),
+            CodeRenderer.renderMatrix(restored.code, restored.format),
+        )
+        val cleared = restored.copy(cardNumber = "")
+        assertEquals("Данные штрихкода", cleared.displayLabel)
+        assertEquals(source.code, cleared.displayValue)
+        assertFalse(CardExport.toJson(listOf(cleared)).contains("cardNumber"))
+    }
+
+    @Test
+    fun legacyCardUsesScannedValue() {
+        val card = CardExport.fromJson("""[{"code":"abc","format":"QR_CODE"}]""").single()
+        assertEquals("", card.cardNumber)
+        assertEquals("Данные QR-кода", card.displayLabel)
+        assertEquals("abc", card.displayValue)
+    }
+
+    @Test
+    fun importPreservesRawValuesAndSkipsExactDuplicates() {
+        val json = """[{"code":" 123 "},{"code":"123"},{"code":" 123 "},{"code":null}]"""
+        val cards = CardExport.fromStream(json.byteInputStream())
+        assertEquals(listOf(" 123 ", "123"), cards.map { it.code })
+        assertEquals(cards.map { it.code }, CardExport.fromLink(CardExport.deeplink(cards))!!.map { it.code })
+    }
+
+    @Test
+    fun incompleteAndOversizedLinksAreRejected() {
+        val payload = CardExport.encodePayload("abc")
+        assertNull(CardExport.decodePayload(payload.dropLast(2)))
+        assertNull(CardExport.decodePayload(CardExport.encodePayload("a".repeat(CardExport.MAX_IMPORT_BYTES + 1))))
+        assertFalse(CardExport.isOurLink("https://cardloyal.github.io.example.com/import?d=abc"))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun fileLimitIsCheckedBeforeParsing() {
+        CardExport.fromStream(ByteArray(CardExport.MAX_IMPORT_BYTES + 1).inputStream())
+    }
+
     private fun card(
         name: String = "Магнит",
         code: String = "4600123456789",

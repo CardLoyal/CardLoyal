@@ -15,22 +15,31 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ConfirmationNumber
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
@@ -41,8 +50,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,6 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -64,7 +77,6 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dokar.chiptextfield.Chip
@@ -72,7 +84,7 @@ import com.dokar.chiptextfield.m3.OutlinedChipTextField
 import com.dokar.chiptextfield.rememberChipTextFieldState
 
 /**
- * Диалог добавления новой карты после сканирования:
+ * Экран добавления и редактирования карты:
  * название + выбор цвета + выбор групп. Если карта с таким кодом уже есть —
  * обновляет её название, цвет и группы.
  *
@@ -83,19 +95,18 @@ import com.dokar.chiptextfield.rememberChipTextFieldState
  * поле добавляет группу; Enter с пустым вводом закрывает дропдаун и снимает
  * фокус (клавиатура уходит). Пока чипсы есть, а ввод пуст, после чипсов
  * показывается подсказка «Можно ещё». Enter в поле названия переводит фокус
- * на поле групп. При открытии диалога фокус ни на чём — клавиатура не
+ * на номер карты. При открытии экрана фокус ни на чём — клавиатура не
  * перекрывает элементы.
  *
- * Группа, к которой не привязана ни одна карта, при выходе из диалога
+ * Группа, к которой не привязана ни одна карта, при выходе из редактора
  * исчезает (состав групп выводится из карт; в хранилище хранятся только их
  * даты создания — см. CardStore.sortedGroups).
  *
- * В режиме редактирования ([isEditing]) заголовок — «Редактирование карты»,
- * а при переданном [onDelete] появляется кнопка удаления карты.
+ * При переданном [onDelete] появляется кнопка удаления карты.
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun AddCardDialog(
+fun CardEditorScreen(
     code: String,
     format: String,
     qr: QrInfo? = null,
@@ -103,14 +114,19 @@ fun AddCardDialog(
     allGroups: List<String>,
     allBelongings: List<String>,
     onDismiss: () -> Unit,
-    onSave: (name: String, colorArgb: Int, groups: List<String>, belonging: String) -> Unit,
+    onSave: (name: String, colorArgb: Int, groups: List<String>, belonging: String, cardNumber: String) -> Unit,
     isEditing: Boolean = false,
     onDelete: (() -> Unit)? = null,
 ) {
     var name by rememberSaveable { mutableStateOf(existing?.name ?: "") }
+    var nameWasFocused by rememberSaveable { mutableStateOf(false) }
+    var nameFocused by remember { mutableStateOf(false) }
+    val nameError = nameWasFocused && !nameFocused && name.isBlank()
+    var cardNumber by rememberSaveable { mutableStateOf(existing?.cardNumber.orEmpty()) }
     var selectedColor by rememberSaveable {
         mutableStateOf(existing?.colorArgb?.toInt() ?: CardPalette.random())
     }
+    var showColorPicker by rememberSaveable { mutableStateOf(false) }
     var belonging by rememberSaveable { mutableStateOf(existing?.belonging ?: "") }
     var belongingExpanded by remember { mutableStateOf(false) }
     // Чипсы в поле = выбранные группы (единый источник истины). Поле не в
@@ -120,19 +136,17 @@ fun AddCardDialog(
     )
     val selectedGroups = groupChipState.chips.map { it.text }
     var newGroupName by rememberSaveable { mutableStateOf("") }
-    // Группы, созданные в этом диалоге: привязываются к карте при сохранении;
+    // Новые группы привязываются к карте при сохранении;
     // если чип убрали (×) и ни одна карта не получила эту группу — при выходе
     // она исчезнет.
     var extraGroups by remember { mutableStateOf(listOf<String>()) }
-    // «Приёмник» фокуса: clearFocus() в диалоге бесполезен — Android сразу
-    // отдаёт фокус первому фокусируемому элементу (полю «Название»), и
-    // клавиатура возвращается. Переводим фокус на невидимый узел: ввод теряет
-    // фокус, дропдаун закрывается, клавиатура уходит.
-    val dialogFocusRequester = remember { FocusRequester() }
+    // Уводим фокус с поля при закрытии выпадающего списка.
+    val focusSink = remember { FocusRequester() }
+    val numberFocusRequester = remember { FocusRequester() }
     val belongingFocusRequester = remember { FocusRequester() }
     // Порядок вариантов не пересортировываем: allGroups уже отсортированы
     // (по количеству карт, затем по новизне — см. CardStore.sortedGroups),
-    // новые группы, заведённые в этом диалоге, добавляются в конец.
+    // новые группы добавляются в конец.
     val groupOptions = (allGroups + extraGroups).distinct()
 
     // Enter / «Создать «…»»: если группа с таким именем (без учёта регистра)
@@ -155,7 +169,7 @@ fun AddCardDialog(
     }
 
     // При сохранении введённая в поле группа (если есть) создаётся и
-    // привязывается к карте — иначе она исчезла бы при выходе из диалога.
+    // привязывается к карте — иначе она исчезла бы при выходе из редактора.
     fun saveCard() {
         submitQuery()?.let { groupChipState.addChip(it) }
         onSave(
@@ -163,6 +177,7 @@ fun AddCardDialog(
             selectedColor,
             groupChipState.chips.map { it.text }.sorted(),
             belonging.trim(),
+            cardNumber.trim(),
         )
     }
 
@@ -172,12 +187,14 @@ fun AddCardDialog(
         true
     } else {
         name.trim() != existing.name ||
+                cardNumber.trim() != existing.cardNumber ||
                 selectedColor != existing.colorArgb.toInt() ||
                 selectedGroups.sorted() != existing.groups.sorted() ||
                 belonging.trim() != existing.belonging ||
                 newGroupName.isNotBlank()
     }
     var showDiscardConfirm by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
 
     // Дропдаун групп открыт, пока поле групп в фокусе. Back закрывает меню,
     // снимая фокус на служебный узел, поэтому тап по полю снова его открывает.
@@ -185,103 +202,136 @@ fun AddCardDialog(
     val groupsFieldFocused by groupInteractionSource.collectIsFocusedAsState()
     val groupMenuExpanded = groupsFieldFocused
 
-    // Выход из диалога (Back, тап мимо, кнопки выхода). Back идёт по шагам:
-    // 1) спрятать клавиатуру, 2) закрыть дропдаун принадлежности, 3) закрыть
-    // дропдаун групп, 4) при несохранённых данных — спросить подтверждение,
-    // иначе просто закрыть диалог.
     val imeVisible = WindowInsets.isImeVisible
     val keyboardController = LocalSoftwareKeyboardController.current
-    fun requestDismiss() {
-        if (imeVisible) {
-            keyboardController?.hide()
-            return
-        }
-        if (belongingExpanded) {
-            belongingExpanded = false
-            dialogFocusRequester.requestFocus()
-            return
-        }
-        if (groupMenuExpanded) {
-            // Снимаем фокус: меню закрывается, а повторный тап по полю фокусирует
-            // его заново и снова раскрывает список.
-            dialogFocusRequester.requestFocus()
-            return
-        }
-        if (hasChanges) {
-            showDiscardConfirm = true
-        } else {
-            onDismiss()
-        }
+    fun closeInput() {
+        belongingExpanded = false
+        focusSink.requestFocus()
+        keyboardController?.hide()
     }
 
-    AlertDialog(
-        onDismissRequest = { requestDismiss() },
-        title = {
-            Text(
-                when {
-                    isEditing -> "Редактирование карты"
-                    existing != null -> "Карта уже есть"
-                    else -> "Новая карта"
-                }
+    fun requestExit() {
+        closeInput()
+        if (hasChanges) showDiscardConfirm = true else onDismiss()
+    }
+
+    val updating = existing != null && !isEditing
+    Scaffold(
+        modifier = Modifier.imePadding(),
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        when {
+                            isEditing -> "Изменить карту"
+                            updating -> "Карта уже есть"
+                            else -> "Новая карта"
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = ::requestExit) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
+                    }
+                },
+                actions = {
+                    if (onDelete != null) {
+                        IconButton(onClick = {
+                            closeInput()
+                            showDeleteConfirm = true
+                        }) {
+                            Icon(Icons.Filled.Delete, "Удалить карту", tint = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                },
             )
         },
-        text = {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                // Невидимый узел для снятия фокуса (см. dialogFocusRequester).
+        bottomBar = {
+            Box(Modifier.fillMaxWidth().navigationBarsPadding(), contentAlignment = Alignment.Center) {
+                Button(
+                    onClick = {
+                        closeInput()
+                        saveCard()
+                    },
+                    enabled = name.isNotBlank(),
+                    modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 12.dp).heightIn(min = 52.dp),
+                ) {
+                    Text(if (updating) "Обновить" else "Сохранить")
+                }
+            }
+        },
+    ) { insets ->
+        Box(
+            Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Column(
+                Modifier.widthIn(max = 600.dp).fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+            ) {
                 Box(
                     modifier = Modifier
                         .size(1.dp)
-                        .focusRequester(dialogFocusRequester)
+                        .focusRequester(focusSink)
                         .focusable(),
                 )
-                if (existing != null && !isEditing) {
+                if (updating) {
                     Text(
-                        text = "Скорее всего, это та же карта. Можно обновить её название и цвет.",
+                        text = "Карта с таким кодом уже есть. Можно обновить её данные.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(12.dp))
                 }
-                Text(
-                    text = "Код: " + (qr?.let { QrAnalyzer.summaryRu(it) } ?: formatRu(format)),
-                    style = MaterialTheme.typography.labelLarge,
-                )
-                Text(
-                    text = code,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(bottom = 16.dp),
-                )
+                CodeSummary(code, format, qr, selectedColor)
+                Spacer(Modifier.height(20.dp))
                 OutlinedTextField(
                     value = name,
                     onValueChange = { if (it.length <= 40) name = it },
                     label = { Text("Название") },
+                    isError = nameError,
+                    supportingText = if (nameError) {
+                        { Text("Введите название карты") }
+                    } else null,
                     placeholder = { Text("Например: Магнит, Лента") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     keyboardActions = KeyboardActions(
-                        // Переход к принадлежности — только когда название уже введено.
-                        onNext = {
-                            if (name.isNotBlank()) belongingFocusRequester.requestFocus()
-                        },
+                        onNext = { numberFocusRequester.requestFocus() },
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        // Аппаратный Enter — тоже переход к принадлежности (IME Next
+                        .onFocusChanged {
+                            nameFocused = it.isFocused
+                            if (it.isFocused) nameWasFocused = true
+                        }
+                        // Аппаратный Enter — тоже переход к номеру (IME Next
                         // срабатывает только с виртуальной клавиатуры).
                         .onPreviewKeyEvent {
                             if (it.type == KeyEventType.KeyDown &&
-                                (it.key == Key.Enter || it.key == Key.NumPadEnter) &&
-                                name.isNotBlank()
+                                (it.key == Key.Enter || it.key == Key.NumPadEnter)
                             ) {
-                                belongingFocusRequester.requestFocus()
+                                numberFocusRequester.requestFocus()
                                 true
                             } else {
                                 false
                             }
                         },
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = cardNumber,
+                    onValueChange = { cardNumber = it.filterNot { ch -> ch == '\n' || ch == '\r' } },
+                    label = { Text("Номер карты") },
+                    placeholder = { Text("Как на пластике") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { belongingFocusRequester.requestFocus() }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(numberFocusRequester),
                 )
                 Spacer(Modifier.height(12.dp))
                 BelongingField(
@@ -291,7 +341,7 @@ fun AddCardDialog(
                     focusRequester = belongingFocusRequester,
                     onExpandedChange = { belongingExpanded = it },
                     onValueChange = { belonging = it },
-                    onRequestFocusLoss = { dialogFocusRequester.requestFocus() },
+                    onRequestFocusLoss = { focusSink.requestFocus() },
                     onImeNext = { groupChipState.focusTextField() },
                 )
                 Spacer(Modifier.height(12.dp))
@@ -339,7 +389,7 @@ fun AddCardDialog(
                                 if (newGroupName.isBlank()) {
                                     // Пустой Done: фокус на «приёмник» →
                                     // дропдаун закрывается, клавиатура уходит.
-                                    dialogFocusRequester.requestFocus()
+                                    focusSink.requestFocus()
                                 }
                             },
                         ),
@@ -366,7 +416,7 @@ fun AddCardDialog(
                     )
                     ExposedDropdownMenu(
                         expanded = groupMenuExpanded,
-                        onDismissRequest = { dialogFocusRequester.requestFocus() },
+                        onDismissRequest = { focusSink.requestFocus() },
                         // Ограничиваем высоту меню: material3 считает максимальную
                         // высоту как max(место над полем, место под полем), и если
                         // групп много, меню не влезает под поле — позиция откатывается
@@ -425,7 +475,9 @@ fun AddCardDialog(
                 // Back: сначала закрыть дропдаун (если открыт), затем —
                 // подтверждение выхода. BackHandler объявлен ПОСЛЕ поля, чтобы
                 // перекрыть собственный обработчик Back у ExposedDropdownMenuBox.
-                BackHandler { requestDismiss() }
+                BackHandler {
+                    if (imeVisible || belongingExpanded || groupMenuExpanded) closeInput() else requestExit()
+                }
                 Spacer(Modifier.height(16.dp))
                 Text(
                     text = "Цвет карточки",
@@ -440,60 +492,35 @@ fun AddCardDialog(
                         ColorDot(
                             color = color,
                             selected = color == selectedColor,
-                            onClick = { selectedColor = color },
+                            onClick = {
+                                closeInput()
+                                selectedColor = color
+                            },
                         )
                     }
-                }
-            }
-        },
-        confirmButton = {
-            if (onDelete != null) {
-                // Мусорка — у левого края, действия — у правого, на одном уровне
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = onDelete) {
-                        Icon(
-                            imageVector = Icons.Filled.Delete,
-                            contentDescription = "Удалить карту",
-                            tint = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                    Spacer(Modifier.weight(1f))
-                    TextButton(onClick = onDismiss) {
-                        Text("Отмена")
-                    }
-                    Button(
-                        onClick = {
-                            saveCard()
-                        },
-                        enabled = name.isNotBlank(),
-                    ) {
-                        Text("Сохранить")
+                    CustomColorButton(selectedColor) {
+                        closeInput()
+                        showColorPicker = true
                     }
                 }
-            } else {
-                Button(
-                    onClick = {
-                        saveCard()
-                    },
-                    enabled = name.isNotBlank(),
-                ) {
-                    Text(if (existing != null && !isEditing) "Обновить" else "Сохранить")
-                }
             }
-        },
-        dismissButton = if (onDelete == null) {
-            {
-                TextButton(onClick = onDismiss) {
-                    Text("Отмена")
-                }
-            }
-        } else {
-            null
-        },
-    )
+        }
+    }
+
+    if (showColorPicker) {
+        CardColorDialog(
+            initialColor = selectedColor,
+            onDismiss = { showColorPicker = false },
+            onApply = {
+                selectedColor = it
+                showColorPicker = false
+            },
+        )
+    }
+
+    if (showDeleteConfirm && existing != null && onDelete != null) {
+        DeleteCardsDialog(listOf(existing), onDismiss = { showDeleteConfirm = false }, onConfirm = onDelete)
+    }
 
     if (showDiscardConfirm) {
         AlertDialog(
@@ -519,6 +546,39 @@ fun AddCardDialog(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun CodeSummary(code: String, format: String, qr: QrInfo?, color: Int) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = Color(color),
+        contentColor = Color(textColorFor(color)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Icon(
+                if (CodeRenderer.isQr(format)) Icons.Filled.QrCode else Icons.Filled.ConfirmationNumber,
+                contentDescription = null,
+                modifier = Modifier.size(36.dp),
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(codeLabel(format), style = MaterialTheme.typography.labelLarge)
+                Text(
+                    code,
+                    fontFamily = FontFamily.Monospace,
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(qr?.let { QrAnalyzer.summaryRu(it) } ?: formatRu(format), style = MaterialTheme.typography.bodySmall)
+            }
+        }
     }
 }
 

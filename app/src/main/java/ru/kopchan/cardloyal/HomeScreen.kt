@@ -25,7 +25,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -48,7 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -87,7 +87,8 @@ import androidx.compose.ui.text.style.LineHeightStyle
  */
 @Composable
 fun HomeScreen(
-    cards: SnapshotStateList<LoyaltyCard>,
+    gridState: LazyGridState,
+    cards: List<LoyaltyCard>,
     selectedGroup: String?,
     onGroupSelected: (String?) -> Unit,
     onScanClick: () -> Unit,
@@ -102,10 +103,10 @@ fun HomeScreen(
     onDeleteSelected: () -> Unit,
     onExportSelected: () -> Unit,
 ) {
-    val gridState = rememberLazyGridState()
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val haptics = LocalHapticFeedback.current
-    val groups = CardStore.sortedGroups(cards)
+    val usage = remember(cards) { CardStore.groupUsage(cards) }
+    val groups = remember(cards) { CardStore.sortedGroups(cards, usage) }
     val visibleCards = if (selectedGroup == null) {
         cards
     } else {
@@ -236,6 +237,7 @@ fun HomeScreen(
                             groups = CardStore.cardGroupsForDisplay(
                                 card = card,
                                 cards = cards,
+                                usage = usage,
                                 hiddenGroup = selectedGroup,
                             ),
                             modifier = if (index % 2 == 0) {

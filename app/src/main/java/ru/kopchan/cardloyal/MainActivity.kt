@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
@@ -22,6 +23,8 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.LifecycleOwner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
 
@@ -38,7 +41,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Edge-to-edge: системные бары прозрачные, иконки адаптируются под тему
         enableEdgeToEdge()
-        CardStore.init(this)
+        if (!CardStore.init(this)) {
+            Toast.makeText(this, "Не удалось прочитать даты создания групп", Toast.LENGTH_LONG).show()
+        }
+        val cards = CardStore.loadSorted {
+            Toast.makeText(this, "Часть данных повреждена. Исходная копия сохранена.", Toast.LENGTH_LONG).show()
+        }.toMutableStateList()
         handleImportIntent(intent)
         setContent {
             val darkTheme = isSystemInDarkTheme()
@@ -46,7 +54,7 @@ class MainActivity : ComponentActivity() {
                 colorScheme = if (darkTheme) darkColorScheme() else lightColorScheme(),
             ) {
                 Surface {
-                    App(lifecycleOwner = this, activity = this)
+                    App(lifecycleOwner = this, activity = this, cards = cards)
                 }
             }
         }
@@ -65,7 +73,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @androidx.compose.runtime.Composable
-private fun App(lifecycleOwner: LifecycleOwner, activity: MainActivity) {
+private fun App(lifecycleOwner: LifecycleOwner, activity: MainActivity, cards: SnapshotStateList<LoyaltyCard>) {
     val context = LocalContext.current
     var scanning by remember { mutableStateOf(false) }
     // Код, формат и (для QR) структура freshly отсканированного кода
@@ -85,9 +93,6 @@ private fun App(lifecycleOwner: LifecycleOwner, activity: MainActivity) {
     // Карты, ожидающие подтверждения импорта из файла или ссылки.
     var pendingImport by remember { mutableStateOf<List<LoyaltyCard>?>(null) }
 
-    val cards: SnapshotStateList<LoyaltyCard> = remember {
-        CardStore.loadSorted().toMutableStateList()
-    }
     // При запуске открывается последняя открытая группа; если её уже нет
     // (все карты удалены или из группы убрали все отметки) — «Все».
     var selectedGroup by remember {
@@ -142,7 +147,7 @@ private fun App(lifecycleOwner: LifecycleOwner, activity: MainActivity) {
     val incomingLink = activity.importLink.value
     LaunchedEffect(incomingLink) {
         val url = incomingLink ?: return@LaunchedEffect
-        val imported = CardExport.fromLink(url)
+        val imported = withContext(Dispatchers.Default) { CardExport.fromLink(url) }
         activity.importLink.value = null
         if (imported.isNullOrEmpty()) {
             Toast.makeText(context, "Не удалось прочитать ссылку", Toast.LENGTH_SHORT).show()
@@ -158,6 +163,7 @@ private fun App(lifecycleOwner: LifecycleOwner, activity: MainActivity) {
         }
     }
 
+    val gridState = rememberLazyGridState()
     if (scanning) {
         ScanScreen(
             lifecycleOwner = lifecycleOwner,
@@ -171,9 +177,10 @@ private fun App(lifecycleOwner: LifecycleOwner, activity: MainActivity) {
                 pendingImport = imported
             },
         )
-    } else {
+    } else if (scannedCode == null && editTarget == null) {
         HomeScreen(
-            cards = cards,
+            gridState = gridState,
+            cards = cards.toList(),
             selectedGroup = selectedGroup,
             onGroupSelected = { group ->
                 selectedGroup = group
@@ -216,14 +223,14 @@ private fun App(lifecycleOwner: LifecycleOwner, activity: MainActivity) {
         )
     }
 
-    // Диалог добавления новой карты после сканирования
+    // Добавление и повторное сканирование карты.
     scannedCode?.let { scanned ->
         val existing = cards.firstOrNull { it.code == scanned.code }
         // Матрица не нужна, если код штатный: он и так воспроизводится точно.
         val reusableQr = existing?.qr?.takeIf {
             it.matrix == null || QrAnalyzer.isUsableMatrix(it, scanned.code)
         }
-        AddCardDialog(
+        CardEditorScreen(
             code = scanned.code,
             format = scanned.format,
             qr = scanned.qr ?: reusableQr,
@@ -231,11 +238,12 @@ private fun App(lifecycleOwner: LifecycleOwner, activity: MainActivity) {
             allGroups = CardStore.sortedGroups(cards),
             allBelongings = allBelongings,
             onDismiss = { scannedCode = null },
-            onSave = { name, color, groups, belonging ->
+            onSave = { name, color, groups, belonging, cardNumber ->
                 val index = existing?.let { c -> cards.indexOfFirst { it.id == c.id } }
                 if (index != null && index >= 0) {
                     cards[index] = cards[index].copy(
                         name = name,
+                        cardNumber = cardNumber,
                         colorArgb = color.toLong(),
                         groups = groups,
                         belonging = belonging,
@@ -248,6 +256,7 @@ private fun App(lifecycleOwner: LifecycleOwner, activity: MainActivity) {
                         0,
                         LoyaltyCard(
                             name = name,
+                            cardNumber = cardNumber,
                             code = scanned.code,
                             format = scanned.format,
                             colorArgb = color.toLong(),
@@ -297,9 +306,9 @@ private fun App(lifecycleOwner: LifecycleOwner, activity: MainActivity) {
         )
     }
 
-    // Диалог редактирования существующей карты (тот же, что и после сканирования)
+    // Редактирование существующей карты.
     editTarget?.let { card ->
-        AddCardDialog(
+        CardEditorScreen(
             code = card.code,
             format = card.format,
             qr = card.qr,
@@ -308,11 +317,12 @@ private fun App(lifecycleOwner: LifecycleOwner, activity: MainActivity) {
             allBelongings = allBelongings,
             isEditing = true,
             onDismiss = { editTarget = null },
-            onSave = { name, color, groups, belonging ->
+            onSave = { name, color, groups, belonging, cardNumber ->
                 val index = cards.indexOfFirst { it.id == card.id }
                 if (index >= 0) {
                     cards[index] = cards[index].copy(
                         name = name,
+                        cardNumber = cardNumber,
                         colorArgb = color.toLong(),
                         groups = groups,
                         belonging = belonging,

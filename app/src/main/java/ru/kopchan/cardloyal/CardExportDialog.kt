@@ -153,7 +153,7 @@ fun CardExportDialog(
                 ExportGroup(
                     icon = Icons.AutoMirrored.Filled.InsertDriveFile,
                     title = "Файл-бэкап",
-                    subtitle = "JSON со всеми данными карт: имя, код, цвет, группы, QR",
+                    subtitle = "JSON со всеми данными карт: имя, номер, код, цвет, группы, QR",
                     expanded = expanded == GROUP_JSON,
                     enabled = !busy,
                     onToggle = { expanded = toggle(expanded, GROUP_JSON) },

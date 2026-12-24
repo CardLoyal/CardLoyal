@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - 'app/**'
-      - 'chiptextfield/**'
+      - 'thirdparty/chiptextfield/**'
       - 'gradle/**'
       - 'gradlew'
       - 'gradlew.bat'
@@ -17,7 +17,7 @@ on:
     branches: [main]
     paths:
       - 'app/**'
-      - 'chiptextfield/**'
+      - 'thirdparty/chiptextfield/**'
       - 'gradle/**'
       - 'gradlew'
       - 'gradlew.bat'

@@ -2,6 +2,7 @@ package ru.kopchan.cardloyal
 
 import android.content.Context
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 
 /**
@@ -25,36 +26,71 @@ object CardStore {
     /** Реестр дат создания групп: имя → createdAt (загружается при init). */
     private val groupCreatedAt = mutableMapOf<String, Long>()
 
-    fun init(context: Context) {
+    fun init(context: Context): Boolean {
         prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        loadGroupMeta()
+        return try {
+            loadGroupMeta()
+            true
+        } catch (_: JSONException) {
+            groupCreatedAt.clear()
+            preserveOriginal(KEY_GROUPS)
+            false
+        }
     }
 
-    fun loadSorted(): List<LoyaltyCard> {
-        val json = prefs.getString(KEY_CARDS, "[]") ?: "[]"
-        val cards = mutableListOf<LoyaltyCard>()
-        val array = JSONArray(json)
-        for (i in 0 until array.length()) {
-            val o = array.getJSONObject(i)
-            val groupsArray = o.optJSONArray("groups")
-            cards += LoyaltyCard(
-                id = o.optString("id", java.util.UUID.randomUUID().toString()),
-                name = o.getString("name"),
-                code = o.getString("code"),
-                format = o.getString("format"),
-                colorArgb = o.getLong("colorArgb"),
-                usageCount = o.optInt("usageCount", 0),
-                groups = if (groupsArray == null) {
-                    emptyList()
-                } else {
-                    (0 until groupsArray.length()).map { i -> groupsArray.getString(i) }
-                },
-                belonging = o.optString("belonging", ""),
-                createdAt = o.optLong("createdAt", System.currentTimeMillis()),
-                qr = o.optJSONObject("qr")?.toQrInfo(),
-            )
+    // При последующем сохранении не затираем единственный экземпляр повреждённых данных.
+    private fun preserveOriginal(key: String) {
+        val backup = "${key}_recovery"
+        if (!prefs.contains(backup)) {
+            prefs.edit().putString(backup, prefs.getString(key, null)).apply()
         }
+    }
+
+    fun loadSorted(onDamage: () -> Unit): List<LoyaltyCard> =
+        decodeCards(prefs.getString(KEY_CARDS, "[]") ?: "[]") {
+            preserveOriginal(KEY_CARDS)
+            onDamage()
+        }
+
+    internal fun decodeCards(json: String, onDamage: () -> Unit): List<LoyaltyCard> {
+        val cards = mutableListOf<LoyaltyCard>()
+        val array = try {
+            JSONArray(json)
+        } catch (_: JSONException) {
+            onDamage()
+            return emptyList()
+        }
+        var damaged = false
+        val ids = mutableSetOf<String>()
+        for (i in 0 until array.length()) {
+            try {
+                val card = array.getJSONObject(i).toStoredCard()
+                cards += if (ids.add(card.id)) card else card.copy(id = java.util.UUID.randomUUID().toString())
+            } catch (_: JSONException) {
+                damaged = true
+            }
+        }
+        if (damaged) onDamage()
         return sortCards(cards)
+    }
+
+    private fun JSONObject.toStoredCard(): LoyaltyCard {
+        val groupsArray = optJSONArray("groups")
+        return LoyaltyCard(
+            id = optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+            name = getString("name"),
+            code = getString("code"),
+            cardNumber = if (isNull("cardNumber")) "" else optString("cardNumber"),
+            format = getString("format"),
+            colorArgb = getLong("colorArgb"),
+            usageCount = optInt("usageCount", 0),
+            groups = if (groupsArray == null) emptyList() else {
+                (0 until groupsArray.length()).map { i -> groupsArray.getString(i) }
+            },
+            belonging = optString("belonging", ""),
+            createdAt = optLong("createdAt", System.currentTimeMillis()),
+            qr = optJSONObject("qr")?.toQrInfo(),
+        )
     }
 
     fun save(cards: List<LoyaltyCard>) {
@@ -64,6 +100,7 @@ object CardStore {
                 put("id", c.id)
                 put("name", c.name)
                 put("code", c.code)
+                if (c.cardNumber.isNotBlank()) put("cardNumber", c.cardNumber)
                 put("format", c.format)
                 put("colorArgb", c.colorArgb)
                 put("usageCount", c.usageCount)
@@ -77,15 +114,18 @@ object CardStore {
         syncGroups(cards)
     }
 
+    fun groupUsage(cards: List<LoyaltyCard>): Map<String, Int> =
+        cards.asSequence().flatMap { it.groups.distinct() }.groupingBy { it }.eachCount()
+
     /**
      * Группы, отсортированные для отображения: сначала по количеству связанных
      * карт (больше — выше), затем по дате создания (свежее — выше), при равенстве
      * — по алфавиту. Используется и для капсул-фильтров, и для списка выбора
      * групп при связывании.
      */
-    fun sortedGroups(cards: List<LoyaltyCard>): List<String> =
-        cards.flatMap { it.groups }.distinct().sortedWith(
-            compareByDescending<String> { group -> cards.count { group in it.groups } }
+    fun sortedGroups(cards: List<LoyaltyCard>, usage: Map<String, Int> = groupUsage(cards)): List<String> =
+        usage.keys.sortedWith(
+            compareByDescending<String> { group -> usage.getValue(group) }
                 .thenByDescending { group -> createdAtOf(group, cards) }
                 .thenBy { it }
         )
@@ -99,9 +139,9 @@ object CardStore {
     fun cardGroupsForDisplay(
         card: LoyaltyCard,
         cards: List<LoyaltyCard>,
+        usage: Map<String, Int>,
         hiddenGroup: String?,
     ): List<String> {
-        val usage = cards.flatMap { it.groups }.groupingBy { it }.eachCount()
         return card.groups
             .filter { it != hiddenGroup }
             .sortedWith(

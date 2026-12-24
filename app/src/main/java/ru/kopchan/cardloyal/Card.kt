@@ -28,7 +28,18 @@ data class LoyaltyCard(
      * заполняется при сканировании QR, для штрих-кодов null.
      */
     val qr: QrInfo? = null,
-)
+    /** Номер с пластика для ручного ввода на кассе. Кодируется только [code]. */
+    val cardNumber: String = "",
+) {
+    val displayValue: String get() = cardNumber.ifBlank { code }
+    val displayLabel: String get() = if (cardNumber.isBlank()) codeLabel(format) else "Номер карты"
+}
+
+internal fun codeLabel(format: String): String = when (format) {
+    "QR_CODE" -> "Данные QR-кода"
+    "DATA_MATRIX", "AZTEC", "PDF417", "PDF_417" -> "Данные кода"
+    else -> "Данные штрихкода"
+}
 
 /** Палитра цветов для выбора при добавлении карты. */
 val CardPalette = listOf(
@@ -47,7 +58,6 @@ val CardPalette = listOf(
     0xFF546E7A.toInt(), // серый синий
     0xFFFDD835.toInt(), // жёлтый
     0xFFFFB300.toInt(), // янтарный
-    0xFF212121.toInt(), // графит
 )
 
 /** Светлый текст на тёмном фоне и тёмный — на светлом. */
