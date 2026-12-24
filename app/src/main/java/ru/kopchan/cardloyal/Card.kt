@@ -37,6 +37,20 @@ data class LoyaltyCard(
     val displayLabel: String get() = if (cardNumber.isBlank()) codeLabel(format) else "Номер карты"
 }
 
+/** Эвристика для повторяющихся карт одной сети. Префикс сам по себе не уникален. */
+internal fun suggestCardName(code: String, format: String, cards: List<LoyaltyCard>): String? {
+    if (format !in setOf("EAN_13", "CODE_128", "ITF", "CODE_39", "UPC_A")) return null
+    if (code.length !in 12..24 || code.any { it !in '0'..'9' }) return null
+    val prefix = code.take(6)
+    val similar = cards.filter {
+        it.format == format && it.code.length == code.length && it.code != code &&
+            it.code.startsWith(prefix) && it.code.all { digit -> digit in '0'..'9' }
+    }
+    if (similar.distinctBy { it.code }.size < 2) return null
+    return similar.map { it.name.trim() }.distinctBy { it.lowercase() }.singleOrNull()
+        ?.takeIf { it.length in 1..40 && '\n' !in it && '\r' !in it }
+}
+
 internal fun codeLabel(format: String): String = when (format) {
     "QR_CODE" -> "Данные QR-кода"
     "DATA_MATRIX", "AZTEC", "PDF417", "PDF_417" -> "Данные кода"

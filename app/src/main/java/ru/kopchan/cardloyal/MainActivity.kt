@@ -242,6 +242,9 @@ private fun App(lifecycleOwner: LifecycleOwner, activity: MainActivity, cards: S
             code = scanned.code,
             format = scanned.format,
             qr = scanned.qr ?: reusableQr,
+            suggestedName = remember(scanned) {
+                if (existing == null) suggestCardName(scanned.code, scanned.format, cards) else null
+            },
             existing = existing,
             allGroups = CardStore.sortedGroups(cards),
             allBelongings = allBelongings,

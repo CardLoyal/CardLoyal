@@ -116,9 +116,10 @@ fun CardEditorScreen(
     onDismiss: () -> Unit,
     onSave: (name: String, colorArgb: Int, groups: List<String>, belonging: String, cardNumber: String, logoId: String?) -> Unit,
     isEditing: Boolean = false,
+    suggestedName: String? = null,
     onDelete: (() -> Unit)? = null,
 ) {
-    var name by rememberSaveable { mutableStateOf(existing?.name ?: "") }
+    var name by rememberSaveable { mutableStateOf(existing?.name ?: suggestedName.orEmpty()) }
     var logoId by rememberSaveable { mutableStateOf(existing?.logoId) }
     var logoBusy by remember { mutableStateOf(false) }
     var nameWasFocused by rememberSaveable { mutableStateOf(false) }
@@ -300,6 +301,8 @@ fun CardEditorScreen(
                     isError = nameError,
                     supportingText = if (nameError) {
                         { Text("Введите название карты") }
+                    } else if (suggestedName != null && name == suggestedName) {
+                        { Text("По похожим картам. Проверьте название") }
                     } else null,
                     placeholder = { Text("Например: Магнит, Лента") },
                     singleLine = true,
