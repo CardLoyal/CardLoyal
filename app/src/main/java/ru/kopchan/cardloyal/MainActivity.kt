@@ -40,7 +40,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Edge-to-edge: системные бары прозрачные, иконки адаптируются под тему
         enableEdgeToEdge()
-        CardStore.init(this)
+        if (!CardStore.init(this)) {
+            Toast.makeText(this, "Не удалось прочитать даты создания групп", Toast.LENGTH_LONG).show()
+        }
+        val cards = CardStore.loadSorted {
+            Toast.makeText(this, "Часть данных повреждена. Исходная копия сохранена.", Toast.LENGTH_LONG).show()
+        }.toMutableStateList()
         handleImportIntent(intent)
         setContent {
             val darkTheme = isSystemInDarkTheme()
@@ -48,7 +53,7 @@ class MainActivity : ComponentActivity() {
                 colorScheme = if (darkTheme) darkColorScheme() else lightColorScheme(),
             ) {
                 Surface {
-                    App(lifecycleOwner = this, activity = this)
+                    App(lifecycleOwner = this, activity = this, cards = cards)
                 }
             }
         }
@@ -67,7 +72,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @androidx.compose.runtime.Composable
-private fun App(lifecycleOwner: LifecycleOwner, activity: MainActivity) {
+private fun App(lifecycleOwner: LifecycleOwner, activity: MainActivity, cards: SnapshotStateList<LoyaltyCard>) {
     val context = LocalContext.current
     var scanning by remember { mutableStateOf(false) }
     // Код, формат и (для QR) структура freshly отсканированного кода
@@ -87,9 +92,6 @@ private fun App(lifecycleOwner: LifecycleOwner, activity: MainActivity) {
     // Карты, ожидающие подтверждения импорта из файла или ссылки.
     var pendingImport by remember { mutableStateOf<List<LoyaltyCard>?>(null) }
 
-    val cards: SnapshotStateList<LoyaltyCard> = remember {
-        CardStore.loadSorted().toMutableStateList()
-    }
     // При запуске открывается последняя открытая группа; если её уже нет
     // (все карты удалены или из группы убрали все отметки) — «Все».
     var selectedGroup by remember {
@@ -175,7 +177,7 @@ private fun App(lifecycleOwner: LifecycleOwner, activity: MainActivity) {
         )
     } else {
         HomeScreen(
-            cards = cards,
+            cards = cards.toList(),
             selectedGroup = selectedGroup,
             onGroupSelected = { group ->
                 selectedGroup = group
