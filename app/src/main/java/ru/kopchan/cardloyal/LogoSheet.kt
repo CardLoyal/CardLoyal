@@ -41,11 +41,15 @@ internal fun LogoTile(logoId: String?, busy: Boolean, onClick: () -> Unit) {
     ) {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(Modifier.size(52.dp).background(colors.primaryContainer, RoundedCornerShape(14.dp)),
-                contentAlignment = Alignment.Center) {
+            Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
                 if (busy) CircularProgressIndicator(Modifier.size(24.dp))
                 else CardLogo(logoId, 52.dp) {
-                    Icon(Icons.Default.AddPhotoAlternate, null, Modifier.size(28.dp), colors.onPrimaryContainer)
+                    Icon(
+                        Icons.Default.AddPhotoAlternate, null,
+                        Modifier.size(52.dp).background(colors.primaryContainer, RoundedCornerShape(14.dp))
+                            .padding(12.dp),
+                        colors.onPrimaryContainer,
+                    )
                 }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
