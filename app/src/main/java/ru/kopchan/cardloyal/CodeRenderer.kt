@@ -21,13 +21,6 @@ object CodeRenderer {
 
     private val hints = mapOf(EncodeHintType.MARGIN to 1)
 
-    /**
-     * Запасной вариант для не-латиницы: без явной кодировки ZXing берёт
-     * ISO-8859-1 и падает на кириллице. Для ASCII кодировку не задаём — иначе
-     * ZXing добавляет ECI-сегмент, и код перестаёт совпадать с оригиналом.
-     */
-    private val utf8Hints = hints + (EncodeHintType.CHARACTER_SET to "UTF-8")
-
     /** ML Kit может называть формат чуть иначе, чем ZXing. */
     private val formatAliases = mapOf(
         "PDF417" to BarcodeFormat.PDF_417,
@@ -43,60 +36,46 @@ object CodeRenderer {
     }
 
     fun isQr(format: String): Boolean =
-        format == "QR_CODE" || format == "AZTEC" || format == "DATA_MATRIX" || format == "PDF417"
+        format == "QR_CODE" || format == "AZTEC" || format == "DATA_MATRIX" ||
+            format == "PDF417" || format == "PDF_417"
 
-    fun render(code: String, format: String, qr: QrInfo? = null): Bitmap? {
-        if (format == "QR_CODE" && qr != null) {
-            renderQr(code, qr)?.let { return it }
+    fun render(code: String, format: String, qr: QrInfo? = null): Bitmap? =
+        renderMatrix(code, format, qr)?.let(::toBitmap)
+
+    internal fun renderMatrix(code: String, format: String, qr: QrInfo? = null): BitMatrix? {
+        val type = zxingFormat(format) ?: BarcodeFormat.CODE_128
+        val options = hints + charsetHints(code)
+        if (type == BarcodeFormat.QR_CODE && qr != null) {
+            renderQr(code, qr, options)?.let { return it }
         }
-        val matrix = try {
-            encode(code, format, hints)
+        val square = type == BarcodeFormat.AZTEC || type == BarcodeFormat.DATA_MATRIX ||
+            type == BarcodeFormat.QR_CODE
+        val writerHints = if (type == BarcodeFormat.DATA_MATRIX && EncodeHintType.CHARACTER_SET in options) {
+            options + (EncodeHintType.DATA_MATRIX_COMPACT to true)
+        } else options
+        return try {
+            MultiFormatWriter().encode(
+                code, type, if (square) QR_SIZE else BARCODE_WIDTH,
+                if (square) QR_SIZE else BARCODE_HEIGHT, writerHints,
+            )
         } catch (e: Exception) {
-            // Не удалось закодировать (например, кириллица без UTF-8) —
-            // пробуем UTF-8, затем QR как запасной вариант.
+            // Сохраняем прежний запасной вариант для неподдерживаемых штрих-кодов.
+            if (isQr(format)) return null
             try {
-                encode(code, format, utf8Hints)
-            } catch (e2: Exception) {
-                try {
-                    encodeQr(code, utf8Hints)
-                } catch (e3: Exception) {
-                    return null
-                }
+                QRCodeWriter().encode(code, BarcodeFormat.QR_CODE, QR_SIZE, QR_SIZE, options)
+            } catch (e: Exception) {
+                null
             }
         }
-        return toBitmap(matrix)
     }
-
-    private fun encode(
-        code: String,
-        format: String,
-        hints: Map<EncodeHintType, Any>,
-    ): com.google.zxing.common.BitMatrix =
-        if (isQr(format)) {
-            encodeQr(code, hints)
-        } else {
-            val zxingFormat = zxingFormat(format) ?: BarcodeFormat.CODE_128
-            MultiFormatWriter().encode(code, zxingFormat, BARCODE_WIDTH, BARCODE_HEIGHT, hints)
-        }
-
-    private fun encodeQr(code: String, hints: Map<EncodeHintType, Any>): com.google.zxing.common.BitMatrix =
-        QRCodeWriter().encode(code, BarcodeFormat.QR_CODE, QR_SIZE, QR_SIZE, hints)
 
     /**
      * QR ровно таким, каким он был в оригинале. Если при сканировании
      * сохранилась матрица (правки, проприетарный код) — рисуем прямо из неё,
      * иначе пересоздаём штатным энкодером с той же версией, ECC и маской.
      */
-    private fun renderQr(code: String, qr: QrInfo): Bitmap? {
-        val packed = qr.matrix
-        // Матрица из старых сканов могла быть снята с шумом: такой код
-        // не считался бы на кассе, поэтому её не показываем.
-        if (packed != null &&
-            !QrAnalyzer.hasOnlySamplingNoise(qr) &&
-            QrAnalyzer.isUsableMatrix(qr, code)
-        ) {
-            QrAnalyzer.unpackMatrix(packed)?.let { return toBitmap(withQuietZone(it)) }
-        }
+    private fun renderQr(code: String, qr: QrInfo, options: Map<EncodeHintType, Any>): BitMatrix? {
+        QrAnalyzer.verifiedMatrix(qr, code)?.let { return withQuietZone(it) }
         val ecLevel = runCatching { ErrorCorrectionLevel.valueOf(qr.ecLevel) }.getOrNull()
             ?: return null
         return try {
@@ -105,19 +84,9 @@ object CodeRenderer {
                 EncodeHintType.QR_VERSION to qr.version,
                 EncodeHintType.QR_MASK_PATTERN to qr.mask,
             )
-            toBitmap(encodeQr(code, hints + extra))
+            QRCodeWriter().encode(code, BarcodeFormat.QR_CODE, QR_SIZE, QR_SIZE, options + extra)
         } catch (e: Exception) {
-            // Кириллица и прочая не-латиница: без UTF-8 ZXing не закодирует.
-            try {
-                val extra = mapOf<EncodeHintType, Any>(
-                    EncodeHintType.ERROR_CORRECTION to ecLevel,
-                    EncodeHintType.QR_VERSION to qr.version,
-                    EncodeHintType.QR_MASK_PATTERN to qr.mask,
-                )
-                toBitmap(encodeQr(code, utf8Hints + extra))
-            } catch (e2: Exception) {
-                null
-            }
+            null
         }
     }
 

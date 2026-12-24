@@ -2,6 +2,7 @@ package ru.kopchan.cardloyal
 
 import com.google.zxing.EncodeHintType
 import com.google.zxing.common.BitMatrix
+import com.google.zxing.qrcode.decoder.Decoder
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import com.google.zxing.qrcode.encoder.Encoder
 import org.junit.Assert.assertEquals
@@ -35,6 +36,34 @@ class QrAnalyzerTest {
         val card = LoyaltyCard(name = "Тест", code = code, format = "QR_CODE", colorArgb = 0xff000000, qr = info)
         val restored = CardExport.fromLink(CardExport.deeplink(card))!!.single()
         assertEquals(bits, QrAnalyzer.unpackMatrix(restored.qr!!.matrix!!))
+        assertEquals(bits, renderedModules(restored.code, restored.qr))
+    }
+
+    private fun renderedModules(code: String, info: QrInfo): BitMatrix {
+        val image = requireNotNull(CodeRenderer.renderMatrix(code, "QR_CODE", info))
+        val modules = BitMatrix(info.dimension)
+        val scale = image.width / (info.dimension + 2)
+        val start = (image.width - info.dimension * scale) / 2 + scale / 2
+        for (y in 0 until modules.height) for (x in 0 until modules.width) {
+            if (image[start + x * scale, start + y * scale]) modules.set(x, y)
+        }
+        return modules
+    }
+
+    @Test
+    fun cyrillicSurvivesRenderingAndAnalysis() {
+        val text = "Карта 123"
+        val info = QrInfo(3, "M", 4, "BYTE")
+        val bits = renderedModules(text, info)
+        assertEquals(text, Decoder().decode(bits.clone()).text)
+        assertEquals(info.copy(anomalies = 0), QrAnalyzer.analyzeMatrix(bits, text))
+    }
+
+    @Test
+    fun matrixFromAnotherCardIsNeverDisplayed() {
+        val info = QrInfo(3, "M", 4, "BYTE")
+        val other = QrAnalyzer.packMatrix(renderedModules("OTHER", info))
+        assertEquals("TEST", Decoder().decode(renderedModules("TEST", info.copy(matrix = other))).text)
     }
 
     /** Рисует матрицу QR на белом фоне (масштаб + тихая зона). */
@@ -121,6 +150,8 @@ class QrAnalyzerTest {
         assertEquals(81, info.anomalies)
         assertNotNull(info.matrix)
         assertFalse(info.isProprietary)
+        val resolved = requireNotNull(QrAnalyzer.resolveFrames(List(5) { info }, content))
+        assertEquals(QrAnalyzer.unpackMatrix(info.matrix!!), renderedModules(content, resolved))
         assertEquals(
             "QR буквенный v6-ecQ-m2, с правками: 81",
             QrAnalyzer.summaryRu(info),
