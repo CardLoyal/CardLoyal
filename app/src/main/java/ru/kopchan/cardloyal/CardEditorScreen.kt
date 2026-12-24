@@ -486,10 +486,8 @@ fun CardEditorScreen(
                     if (imeVisible || belongingExpanded || groupMenuExpanded) closeInput() else requestExit()
                 }
                 Spacer(Modifier.height(16.dp))
-                LogoPicker(name, logoId, logoBusy, onBusy = { logoBusy = it }, onChange = {
-                    closeInput()
-                    logoId = it
-                })
+                LogoPicker(name, logoId, logoBusy, onOpen = ::closeInput,
+                    onBusy = { logoBusy = it }, onChange = { logoId = it })
                 Spacer(Modifier.height(12.dp))
                 Text(
                     text = "Цвет карточки",
