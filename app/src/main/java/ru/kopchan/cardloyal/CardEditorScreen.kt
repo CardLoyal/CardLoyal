@@ -126,6 +126,7 @@ fun CardEditorScreen(
     var selectedColor by rememberSaveable {
         mutableStateOf(existing?.colorArgb?.toInt() ?: CardPalette.random())
     }
+    var showColorPicker by rememberSaveable { mutableStateOf(false) }
     var belonging by rememberSaveable { mutableStateOf(existing?.belonging ?: "") }
     var belongingExpanded by remember { mutableStateOf(false) }
     // Чипсы в поле = выбранные группы (единый источник истины). Поле не в
@@ -491,12 +492,30 @@ fun CardEditorScreen(
                         ColorDot(
                             color = color,
                             selected = color == selectedColor,
-                            onClick = { selectedColor = color },
+                            onClick = {
+                                closeInput()
+                                selectedColor = color
+                            },
                         )
+                    }
+                    CustomColorButton(selectedColor) {
+                        closeInput()
+                        showColorPicker = true
                     }
                 }
             }
         }
+    }
+
+    if (showColorPicker) {
+        CardColorDialog(
+            initialColor = selectedColor,
+            onDismiss = { showColorPicker = false },
+            onApply = {
+                selectedColor = it
+                showColorPicker = false
+            },
+        )
     }
 
     if (showDeleteConfirm && existing != null && onDelete != null) {
