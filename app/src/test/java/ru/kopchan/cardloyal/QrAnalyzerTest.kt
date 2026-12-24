@@ -1,6 +1,7 @@
 package ru.kopchan.cardloyal
 
 import com.google.zxing.EncodeHintType
+import com.google.zxing.common.BitMatrix
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import com.google.zxing.qrcode.encoder.Encoder
 import org.junit.Assert.assertEquals
@@ -15,6 +16,26 @@ import org.junit.Test
  * в центре даёт «правки», сильно изменённый код — проприетарный.
  */
 class QrAnalyzerTest {
+
+    @Test
+    fun compactVersionOneSurvivesScanAndSharingModuleForModule() {
+        // Многосегментный поток помещается в v1-M, один BYTE-сегмент — нет.
+        val code = "1234567890123456a"
+        val original = Encoder.encode(
+            code, ErrorCorrectionLevel.M, mapOf(EncodeHintType.QR_COMPACT to true),
+        ).matrix
+        assertEquals(21, original.width)
+        val bits = BitMatrix(original.width)
+        for (y in 0 until bits.height) for (x in 0 until bits.width) {
+            if (original.get(x, y).toInt() == 1) bits.set(x, y)
+        }
+        val info = requireNotNull(QrAnalyzer.analyzeMatrix(bits, code))
+        assertTrue(info.isProprietary)
+        assertTrue(QrAnalyzer.isUsableMatrix(info, code))
+        val card = LoyaltyCard(name = "Тест", code = code, format = "QR_CODE", colorArgb = 0xff000000, qr = info)
+        val restored = CardExport.fromLink(CardExport.deeplink(card))!!.single()
+        assertEquals(bits, QrAnalyzer.unpackMatrix(restored.qr!!.matrix!!))
+    }
 
     /** Рисует матрицу QR на белом фоне (масштаб + тихая зона). */
     private fun render(
