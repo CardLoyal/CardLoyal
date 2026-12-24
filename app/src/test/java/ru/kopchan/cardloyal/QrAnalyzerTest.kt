@@ -82,7 +82,7 @@ class QrAnalyzerTest {
         val stored = info.copy(matrix = QrAnalyzer.packMatrix(styled))
         val actual = renderedModules(text, stored)
         assertEquals(expected, actual)
-        assertEquals(text, Decoder().decode(actual))
+        assertEquals(text, Decoder().decode(actual).text)
         assertEquals(styled, QrAnalyzer.unpackMatrix(stored.matrix!!))
     }
 
