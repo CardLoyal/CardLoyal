@@ -6,6 +6,14 @@ import org.junit.Test
 
 class CardStoreTest {
     @Test
+    fun storedNumberIsIndependentOfScannedCode() {
+        val json = """[{"name":"A","code":"555","format":"CODE_128","cardNumber":"001-23","colorArgb":1}]"""
+        val card = CardStore.decodeCards(json) { error("Не удалось прочитать карту") }.single()
+        assertEquals("555", card.code)
+        assertEquals("001-23", card.cardNumber)
+    }
+
+    @Test
     fun damagedRecordDoesNotHideHealthyCardsOrQr() {
         val json = """[{},{"id":"a","name":"A","code":" 123 ","format":"QR_CODE","colorArgb":1,
             "qr":{"v":1,"ecc":"M","mask":2,"mode":"BYTE","matrix":"stored"}}]"""

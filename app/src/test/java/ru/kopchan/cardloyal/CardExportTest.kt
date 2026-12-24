@@ -11,6 +11,32 @@ import org.junit.Test
 class CardExportTest {
 
     @Test
+    fun manualNumberIsOnlyACaptionAndSurvivesSharing() {
+        val source = card(code = "2053000000001").copy(cardNumber = "0012 345-A")
+        val restored = CardExport.fromLink(CardExport.deeplink(source))!!.single()
+        assertEquals("Номер карты", restored.displayLabel)
+        assertEquals("0012 345-A", restored.displayValue)
+        assertEquals(source.code, restored.code)
+        assertEquals(source.qr, restored.qr)
+        assertEquals(
+            CodeRenderer.renderMatrix(source.code, source.format),
+            CodeRenderer.renderMatrix(restored.code, restored.format),
+        )
+        val cleared = restored.copy(cardNumber = "")
+        assertEquals("Данные штрихкода", cleared.displayLabel)
+        assertEquals(source.code, cleared.displayValue)
+        assertFalse(CardExport.toJson(listOf(cleared)).contains("cardNumber"))
+    }
+
+    @Test
+    fun legacyCardUsesScannedValue() {
+        val card = CardExport.fromJson("""[{"code":"abc","format":"QR_CODE"}]""").single()
+        assertEquals("", card.cardNumber)
+        assertEquals("Данные QR-кода", card.displayLabel)
+        assertEquals("abc", card.displayValue)
+    }
+
+    @Test
     fun importPreservesRawValuesAndSkipsExactDuplicates() {
         val json = """[{"code":" 123 "},{"code":"123"},{"code":" 123 "},{"code":null}]"""
         val cards = CardExport.fromStream(json.byteInputStream())

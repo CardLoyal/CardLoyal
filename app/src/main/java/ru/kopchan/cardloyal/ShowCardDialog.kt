@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Share
@@ -98,7 +100,10 @@ fun ShowCardDialog(
             )
         },
         text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 // Код всегда тёмный на белом — так его уверенно сканируют
                 if (bitmap != null) {
                     Image(
@@ -109,33 +114,27 @@ fun ShowCardDialog(
                             .background(Color.White, RoundedCornerShape(12.dp))
                             .padding(8.dp),
                     )
-                } else {
-                    Text(
-                        text = card.code,
-                        fontFamily = RawCodeFontFamily,
-                        color = Color.Black,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color.White, RoundedCornerShape(12.dp))
-                            .padding(16.dp),
-                    )
                 }
-                // RAW-код отдельной белой полосой под кодом (#105):
-                // кассиру видно значение, даже если сканер не считает код
-                if (bitmap != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                        .background(Color.White, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     Text(
-                        text = card.code,
+                        text = card.displayLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.DarkGray,
+                    )
+                    Text(
+                        text = card.displayValue,
                         fontFamily = RawCodeFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = MaterialTheme.typography.bodyMedium.fontSize,
                         color = Color.Black,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 8.dp)
-                            .background(Color.White, RoundedCornerShape(12.dp))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
                     )
                 }
                 Spacer(Modifier.height(12.dp))

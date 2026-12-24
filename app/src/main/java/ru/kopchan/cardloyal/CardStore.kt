@@ -80,6 +80,7 @@ object CardStore {
             id = optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
             name = getString("name"),
             code = getString("code"),
+            cardNumber = if (isNull("cardNumber")) "" else optString("cardNumber"),
             format = getString("format"),
             colorArgb = getLong("colorArgb"),
             usageCount = optInt("usageCount", 0),
@@ -99,6 +100,7 @@ object CardStore {
                 put("id", c.id)
                 put("name", c.name)
                 put("code", c.code)
+                if (c.cardNumber.isNotBlank()) put("cardNumber", c.cardNumber)
                 put("format", c.format)
                 put("colorArgb", c.colorArgb)
                 put("usageCount", c.usageCount)

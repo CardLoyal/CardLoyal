@@ -264,6 +264,7 @@ object CardExport {
     private fun LoyaltyCard.toJson(): JSONObject = JSONObject().apply {
         put("name", name)
         put("code", code)
+        if (cardNumber.isNotBlank()) put("cardNumber", cardNumber)
         put("format", format)
         put("color", colorHex(colorArgb))
         put("groups", JSONArray(groups))
@@ -302,6 +303,7 @@ object CardExport {
         return LoyaltyCard(
             name = name,
             code = code,
+            cardNumber = if (isNull("cardNumber")) "" else optString("cardNumber").trim(),
             format = format,
             colorArgb = color,
             usageCount = optInt("usageCount", 0).coerceAtLeast(0),

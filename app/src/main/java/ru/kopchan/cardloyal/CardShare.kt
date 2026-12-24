@@ -262,6 +262,12 @@ object CardShare {
                 color = fg
             }
             val rawLineHeight = 46f
+            val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = 26f
+                textAlign = Paint.Align.CENTER
+                color = fg
+            }
+            val labelHeight = 36f
             // Код-запасной вариант внутри белой плашки — тёмным по белому.
             val codeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 textSize = 30f
@@ -303,19 +309,19 @@ object CardShare {
                     codeDrawHeight = codeBitmap.height * scale
                 }
             } else {
-                codeLines = wrapText(card.code, codeTextPaint, contentWidth - 40f, 6)
-                codeDrawHeight = codeLines.size * rawLineHeight + 8f
+                codeLines = wrapText(card.displayValue, codeTextPaint, contentWidth - 40f, 6)
+                codeDrawHeight = labelHeight + codeLines.size * rawLineHeight + 8f
             }
             val codeBoxHeight = codeDrawHeight + codePaddingY * 2
 
             val rawLines = if (codeBitmap != null) {
-                wrapText(card.code, rawPaint, contentWidth - 40f, 2)
+                wrapText(card.displayValue, rawPaint, contentWidth - 40f, 2)
             } else {
                 emptyList()
             }
             val rawBoxHeight = if (rawLines.isEmpty()) 0f else rawLines.size * rawLineHeight
-            val rawGap = 36f
-            val rawBlockHeight = if (rawLines.isEmpty()) 0f else rawGap + rawBoxHeight
+            val rawGap = 20f
+            val rawBlockHeight = if (rawLines.isEmpty()) 0f else rawGap + labelHeight + rawBoxHeight
 
             // Белая плашка кода — по центру карточки по вертикали: снизу
             // остаётся место под RAW-значение, поэтому нижнее поле меньше
@@ -368,8 +374,10 @@ object CardShare {
                     null,
                 )
             } else {
+                labelPaint.color = codeTextPaint.color
+                canvas.drawText(card.displayLabel, width / 2f, y + codePaddingY - labelPaint.ascent(), labelPaint)
                 val metrics = codeTextPaint.fontMetrics
-                var lineY = y + codePaddingY + (rawLineHeight - (metrics.descent - metrics.ascent)) / 2f -
+                var lineY = y + codePaddingY + labelHeight + (rawLineHeight - (metrics.descent - metrics.ascent)) / 2f -
                         metrics.ascent
                 codeLines.forEach { line ->
                     canvas.drawText(line, width / 2f, lineY, codeTextPaint)
@@ -379,7 +387,9 @@ object CardShare {
             y += codeBoxHeight
 
             if (rawLines.isNotEmpty()) {
-                y += 36f
+                y += rawGap
+                canvas.drawText(card.displayLabel, width / 2f, y - labelPaint.ascent(), labelPaint)
+                y += labelHeight
                 // Без белой подложки: значение печатается по цвету карты.
                 val metrics = rawPaint.fontMetrics
                 var lineY = y +

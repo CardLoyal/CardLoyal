@@ -235,11 +235,12 @@ private fun App(lifecycleOwner: LifecycleOwner, activity: MainActivity, cards: S
             allGroups = CardStore.sortedGroups(cards),
             allBelongings = allBelongings,
             onDismiss = { scannedCode = null },
-            onSave = { name, color, groups, belonging ->
+            onSave = { name, color, groups, belonging, cardNumber ->
                 val index = existing?.let { c -> cards.indexOfFirst { it.id == c.id } }
                 if (index != null && index >= 0) {
                     cards[index] = cards[index].copy(
                         name = name,
+                        cardNumber = cardNumber,
                         colorArgb = color.toLong(),
                         groups = groups,
                         belonging = belonging,
@@ -252,6 +253,7 @@ private fun App(lifecycleOwner: LifecycleOwner, activity: MainActivity, cards: S
                         0,
                         LoyaltyCard(
                             name = name,
+                            cardNumber = cardNumber,
                             code = scanned.code,
                             format = scanned.format,
                             colorArgb = color.toLong(),
@@ -312,11 +314,12 @@ private fun App(lifecycleOwner: LifecycleOwner, activity: MainActivity, cards: S
             allBelongings = allBelongings,
             isEditing = true,
             onDismiss = { editTarget = null },
-            onSave = { name, color, groups, belonging ->
+            onSave = { name, color, groups, belonging, cardNumber ->
                 val index = cards.indexOfFirst { it.id == card.id }
                 if (index >= 0) {
                     cards[index] = cards[index].copy(
                         name = name,
+                        cardNumber = cardNumber,
                         colorArgb = color.toLong(),
                         groups = groups,
                         belonging = belonging,

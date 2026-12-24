@@ -83,7 +83,7 @@ import com.dokar.chiptextfield.rememberChipTextFieldState
  * поле добавляет группу; Enter с пустым вводом закрывает дропдаун и снимает
  * фокус (клавиатура уходит). Пока чипсы есть, а ввод пуст, после чипсов
  * показывается подсказка «Можно ещё». Enter в поле названия переводит фокус
- * на поле групп. При открытии диалога фокус ни на чём — клавиатура не
+ * на номер карты. При открытии диалога фокус ни на чём — клавиатура не
  * перекрывает элементы.
  *
  * Группа, к которой не привязана ни одна карта, при выходе из диалога
@@ -103,11 +103,12 @@ fun AddCardDialog(
     allGroups: List<String>,
     allBelongings: List<String>,
     onDismiss: () -> Unit,
-    onSave: (name: String, colorArgb: Int, groups: List<String>, belonging: String) -> Unit,
+    onSave: (name: String, colorArgb: Int, groups: List<String>, belonging: String, cardNumber: String) -> Unit,
     isEditing: Boolean = false,
     onDelete: (() -> Unit)? = null,
 ) {
     var name by rememberSaveable { mutableStateOf(existing?.name ?: "") }
+    var cardNumber by rememberSaveable { mutableStateOf(existing?.cardNumber.orEmpty()) }
     var selectedColor by rememberSaveable {
         mutableStateOf(existing?.colorArgb?.toInt() ?: CardPalette.random())
     }
@@ -129,6 +130,7 @@ fun AddCardDialog(
     // клавиатура возвращается. Переводим фокус на невидимый узел: ввод теряет
     // фокус, дропдаун закрывается, клавиатура уходит.
     val dialogFocusRequester = remember { FocusRequester() }
+    val numberFocusRequester = remember { FocusRequester() }
     val belongingFocusRequester = remember { FocusRequester() }
     // Порядок вариантов не пересортировываем: allGroups уже отсортированы
     // (по количеству карт, затем по новизне — см. CardStore.sortedGroups),
@@ -163,6 +165,7 @@ fun AddCardDialog(
             selectedColor,
             groupChipState.chips.map { it.text }.sorted(),
             belonging.trim(),
+            cardNumber.trim(),
         )
     }
 
@@ -172,6 +175,7 @@ fun AddCardDialog(
         true
     } else {
         name.trim() != existing.name ||
+                cardNumber.trim() != existing.cardNumber ||
                 selectedColor != existing.colorArgb.toInt() ||
                 selectedGroups.sorted() != existing.groups.sorted() ||
                 belonging.trim() != existing.belonging ||
@@ -236,14 +240,14 @@ fun AddCardDialog(
                 )
                 if (existing != null && !isEditing) {
                     Text(
-                        text = "Скорее всего, это та же карта. Можно обновить её название и цвет.",
+                        text = "Карта с таким кодом уже есть. Можно обновить её данные.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(12.dp))
                 }
                 Text(
-                    text = "Код: " + (qr?.let { QrAnalyzer.summaryRu(it) } ?: formatRu(format)),
+                    text = "${codeLabel(format)} · " + (qr?.let { QrAnalyzer.summaryRu(it) } ?: formatRu(format)),
                     style = MaterialTheme.typography.labelLarge,
                 )
                 Text(
@@ -262,26 +266,37 @@ fun AddCardDialog(
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     keyboardActions = KeyboardActions(
-                        // Переход к принадлежности — только когда название уже введено.
                         onNext = {
-                            if (name.isNotBlank()) belongingFocusRequester.requestFocus()
+                            if (name.isNotBlank()) numberFocusRequester.requestFocus()
                         },
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        // Аппаратный Enter — тоже переход к принадлежности (IME Next
+                        // Аппаратный Enter — тоже переход к номеру (IME Next
                         // срабатывает только с виртуальной клавиатуры).
                         .onPreviewKeyEvent {
                             if (it.type == KeyEventType.KeyDown &&
                                 (it.key == Key.Enter || it.key == Key.NumPadEnter) &&
                                 name.isNotBlank()
                             ) {
-                                belongingFocusRequester.requestFocus()
+                                numberFocusRequester.requestFocus()
                                 true
                             } else {
                                 false
                             }
                         },
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = cardNumber,
+                    onValueChange = { cardNumber = it.filterNot { ch -> ch == '\n' || ch == '\r' } },
+                    label = { Text("Номер карты") },
+                    placeholder = { Text("Как на пластике") },
+                    supportingText = { Text("Необязательно. Покажем под кодом. Сам код не изменится.") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { belongingFocusRequester.requestFocus() }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(numberFocusRequester),
                 )
                 Spacer(Modifier.height(12.dp))
                 BelongingField(
