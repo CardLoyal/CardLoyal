@@ -292,7 +292,6 @@ fun AddCardDialog(
                     onValueChange = { cardNumber = it.filterNot { ch -> ch == '\n' || ch == '\r' } },
                     label = { Text("Номер карты") },
                     placeholder = { Text("Как на пластике") },
-                    supportingText = { Text("Необязательно. Покажем под кодом. Сам код не изменится.") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     keyboardActions = KeyboardActions(onNext = { belongingFocusRequester.requestFocus() }),
