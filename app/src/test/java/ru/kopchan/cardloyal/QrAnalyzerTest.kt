@@ -19,6 +19,18 @@ import org.junit.Test
 class QrAnalyzerTest {
 
     @Test
+    fun cameraDoesNotCombineDifferentCodesOrMasks() {
+        val frames = QrFrames()
+        val info = QrInfo(2, "M", 1, "BYTE", anomalies = 5)
+        repeat(4) { assertNull(frames.accept("A", info)) }
+        repeat(4) { assertNull(frames.accept("B", info)) }
+        repeat(4) { assertNull(frames.accept("B", info.copy(mask = 2))) }
+        assertEquals(2, frames.accept("B", info.copy(mask = 2))!!.qr!!.mask)
+        repeat(5) { assertNull(frames.accept("C", null)) }
+        assertEquals(ScannedCode("C", "QR_CODE"), frames.accept("C", null))
+    }
+
+    @Test
     fun compactVersionOneSurvivesScanAndSharingModuleForModule() {
         // Многосегментный поток помещается в v1-M, один BYTE-сегмент — нет.
         val code = "1234567890123456a"

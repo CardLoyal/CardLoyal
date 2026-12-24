@@ -69,10 +69,10 @@ import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -186,18 +186,13 @@ fun ScanScreen(
         }
     }
 
-    // Сколько кадров уже пробовали разобрать как QR (для повторных попыток,
-    // если кадр сэмплировался с шумом и матрица не читается).
-    val qrAttempts = remember { AtomicInteger(0) }
-    // Матрицы QR, снятые с нескольких кадров: сливаем их по большинству,
-    // чтобы погасить шум сэмплирования.
-    val qrFrames = remember { mutableListOf<QrInfo>() }
     // Геометрия прицельной рамки и окна — для отсева кодов вне рамки
     val framePxRef = remember { AtomicReference(IntSize.Zero) }
     val windowPxRef = remember { AtomicReference(IntSize.Zero) }
 
     if (hasPermission) {
         val cameraProviderFuture = remember { ProcessCameraProvider.getInstance(context) }
+        val active = remember { AtomicBoolean(true) }
         var previewView by remember { mutableStateOf<PreviewView?>(null) }
 
         AndroidView(
@@ -235,27 +230,36 @@ fun ScanScreen(
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
 
-            analysisUseCase.setAnalyzer(ContextCompat.getMainExecutor(context)) { proxy ->
-                handleFrame(proxy, scanner, handled, qrAttempts, qrFrames, framePxRef, windowPxRef) { scanned ->
-                    onDetected(scanned)
+            val main = ContextCompat.getMainExecutor(context)
+            val frames = QrFrames()
+            analysisUseCase.setAnalyzer(main) { proxy ->
+                handleFrame(proxy, scanner, handled, frames, framePxRef, windowPxRef) { scanned ->
+                    main.execute {
+                        if (active.get() && handled.compareAndSet(false, true)) onDetected(scanned)
+                    }
                 }
             }
 
             provider.unbindAll()
             val view = previewView
             if (view != null) {
-                provider.bindToLifecycle(
-                    lifecycleOwner,
-                    CameraSelector.DEFAULT_BACK_CAMERA,
-                    previewUseCase,
-                    analysisUseCase,
-                )
-                previewUseCase.setSurfaceProvider(view.surfaceProvider)
+                try {
+                    provider.bindToLifecycle(
+                        lifecycleOwner,
+                        CameraSelector.DEFAULT_BACK_CAMERA,
+                        previewUseCase,
+                        analysisUseCase,
+                    )
+                    previewUseCase.setSurfaceProvider(view.surfaceProvider)
+                } catch (e: IllegalArgumentException) {
+                    overlayError = "Камера недоступна. Выберите изображение из галереи."
+                }
             }
         }
 
         DisposableEffect(Unit) {
             onDispose {
+                active.set(false)
                 runCatching {
                     if (cameraProviderFuture.isDone) cameraProviderFuture.get().unbindAll()
                 }
@@ -425,8 +429,7 @@ private fun handleFrame(
     proxy: ImageProxy,
     scanner: com.google.mlkit.vision.barcode.BarcodeScanner,
     handled: AtomicBoolean,
-    qrAttempts: AtomicInteger,
-    qrFrames: MutableList<QrInfo>,
+    qrFrames: QrFrames,
     framePxRef: AtomicReference<IntSize>,
     windowPxRef: AtomicReference<IntSize>,
     onDetected: (ScannedCode) -> Unit,
@@ -440,9 +443,16 @@ private fun handleFrame(
         proxy.close()
         return
     }
-    val inputImage = InputImage.fromMediaImage(image, proxy.imageInfo.rotationDegrees)
-    scanner.process(inputImage)
-        .addOnSuccessListener { barcodes ->
+    val task = try {
+        scanner.process(InputImage.fromMediaImage(image, proxy.imageInfo.rotationDegrees))
+    } catch (e: RuntimeException) {
+        proxy.close()
+        return
+    }
+    task.addOnCompleteListener(Dispatchers.Default.asExecutor()) { result ->
+        try {
+            if (!result.isSuccessful || handled.get()) return@addOnCompleteListener
+            val barcodes = result.result
             val rotated = proxy.imageInfo.rotationDegrees == 90 ||
                 proxy.imageInfo.rotationDegrees == 270
             val imgW = if (rotated) proxy.height else proxy.width
@@ -457,55 +467,20 @@ private fun handleFrame(
                         windowPxRef.get(),
                     )
             }
-            if (found != null && handled.compareAndSet(false, true)) {
-                val value = found.rawValue!!
-                val format = formatName(found.format)
-                var submit: ScannedCode? = null
-                if (format == "QR_CODE") {
-                    // Для QR вытаскиваем точную структуру: версия, ECC, маска,
-                    // режим и расхождения с пересозданной матрицей (#111).
-                    val qr = analyzeQr(proxy, found, value)
-                    when {
-                        // Кадр не разобрался — пробуем следующий.
-                        qr == null -> Unit
-                        // Точное совпадение или проприетарный код с готовой
-                        // матрицей — ждать больше нечего.
-                        qr.anomalies == null || qr.anomalies == 0 ->
-                            submit = ScannedCode(value, format, qr)
-                        else -> {
-                            qrFrames.add(qr)
-                            if (qrFrames.size >= QR_FRAMES) {
-                                submit = ScannedCode(value, format, QrAnalyzer.resolveFrames(qrFrames, value))
-                            }
-                        }
-                    }
-                    if (submit == null) {
-                        if (qrAttempts.incrementAndGet() < MAX_QR_ATTEMPTS) {
-                            handled.set(false)
-                        } else {
-                            // Кадры кончились: берём лучшее, что сняли.
-                            submit = ScannedCode(
-                                value,
-                                format,
-                                QrAnalyzer.resolveFrames(qrFrames, value),
-                            )
-                        }
-                    }
-                } else {
-                    submit = ScannedCode(value, format, null)
-                }
-                submit?.let(onDetected)
+            val value = found?.rawValue ?: return@addOnCompleteListener
+            val format = formatName(found.format)
+            if (format == "QR_CODE") {
+                qrFrames.accept(value, analyzeQr(proxy, found, value))?.let(onDetected)
+            } else {
+                onDetected(ScannedCode(value, format))
             }
+        } catch (_: IllegalStateException) {
+            // CameraX может закрыть изображение при уходе с экрана.
+        } finally {
             proxy.close()
         }
-        .addOnFailureListener { proxy.close() }
+    }
 }
-
-/** Сколько кадров снимаем, чтобы погасить шум сэмплирования. */
-private const val QR_FRAMES = 5
-
-/** Сколько кадров всего пробуем, прежде чем принять неидеальный результат. */
-private const val MAX_QR_ATTEMPTS = 6
 
 /**
  * Точная структура QR по кадру камеры. Кадр приходит в YUV_420_888 в
