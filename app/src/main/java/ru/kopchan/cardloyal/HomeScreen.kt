@@ -362,12 +362,14 @@ private fun CardItem(
                         // поэтому название не заезжает под него.
                         modifier = Modifier.padding(end = if (selecting) 28.dp else 0.dp),
                     ) {
-                        Icon(
-                            imageVector = if (isQr) Icons.Filled.QrCode else Icons.Filled.ConfirmationNumber,
-                            contentDescription = null,
-                            tint = foreground,
-                            modifier = Modifier.size(20.dp),
-                        )
+                        CardLogo(card.logoId, 32.dp) {
+                            Icon(
+                                imageVector = if (isQr) Icons.Filled.QrCode else Icons.Filled.ConfirmationNumber,
+                                contentDescription = null,
+                                tint = foreground,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = card.name,

@@ -684,7 +684,7 @@ private fun analyzeGalleryQr(
 }
 
 /** Декодирует изображение с ограничением размера, чтобы не съесть память. */
-private fun decodeGalleryBitmap(context: Context, uri: Uri): Bitmap? {
+internal fun decodeGalleryBitmap(context: Context, uri: Uri, limit: Int = MAX_GALLERY_SIDE): Bitmap? {
     return try {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val source = ImageDecoder.createSource(context.contentResolver, uri)
@@ -692,8 +692,8 @@ private fun decodeGalleryBitmap(context: Context, uri: Uri): Bitmap? {
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 val size = info.size
                 val maxSide = max(size.width, size.height)
-                if (maxSide > MAX_GALLERY_SIDE) {
-                    val scale = MAX_GALLERY_SIDE.toFloat() / maxSide
+                if (maxSide > limit) {
+                    val scale = limit.toFloat() / maxSide
                     decoder.setTargetSize(
                         (size.width * scale).toInt().coerceAtLeast(1),
                         (size.height * scale).toInt().coerceAtLeast(1),
@@ -702,13 +702,14 @@ private fun decodeGalleryBitmap(context: Context, uri: Uri): Bitmap? {
             }
         } else {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            context.contentResolver.openInputStream(uri)?.use {
+            val stream = context.contentResolver.openInputStream(uri) ?: return null
+            stream.use {
                 BitmapFactory.decodeStream(it, null, bounds)
-            } ?: return null
+            }
             val maxSide = max(bounds.outWidth, bounds.outHeight)
             if (maxSide <= 0) return null
             var sample = 1
-            while (maxSide / sample > MAX_GALLERY_SIDE) sample *= 2
+            while (maxSide / sample > limit) sample *= 2
             val options = BitmapFactory.Options().apply { inSampleSize = sample }
             context.contentResolver.openInputStream(uri)?.use {
                 BitmapFactory.decodeStream(it, null, options)

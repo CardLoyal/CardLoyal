@@ -44,11 +44,19 @@ class MainActivity : ComponentActivity() {
         if (!CardStore.init(this)) {
             Toast.makeText(this, "Не удалось прочитать даты создания групп", Toast.LENGTH_LONG).show()
         }
+        var damaged = false
         val cards = CardStore.loadSorted {
+            damaged = true
             Toast.makeText(this, "Часть данных повреждена. Исходная копия сохранена.", Toast.LENGTH_LONG).show()
         }.toMutableStateList()
         handleImportIntent(intent)
         setContent {
+            LaunchedEffect(Unit) {
+                if (!damaged) {
+                    val used = cards.mapNotNull { it.logoId }.toSet()
+                    withContext(Dispatchers.IO) { cleanOldLogos(applicationContext, used) }
+                }
+            }
             val darkTheme = isSystemInDarkTheme()
             MaterialTheme(
                 colorScheme = if (darkTheme) darkColorScheme() else lightColorScheme(),
@@ -238,12 +246,13 @@ private fun App(lifecycleOwner: LifecycleOwner, activity: MainActivity, cards: S
             allGroups = CardStore.sortedGroups(cards),
             allBelongings = allBelongings,
             onDismiss = { scannedCode = null },
-            onSave = { name, color, groups, belonging, cardNumber ->
+            onSave = { name, color, groups, belonging, cardNumber, logoId ->
                 val index = existing?.let { c -> cards.indexOfFirst { it.id == c.id } }
                 if (index != null && index >= 0) {
                     cards[index] = cards[index].copy(
                         name = name,
                         cardNumber = cardNumber,
+                        logoId = logoId,
                         colorArgb = color.toLong(),
                         groups = groups,
                         belonging = belonging,
@@ -257,6 +266,7 @@ private fun App(lifecycleOwner: LifecycleOwner, activity: MainActivity, cards: S
                         LoyaltyCard(
                             name = name,
                             cardNumber = cardNumber,
+                            logoId = logoId,
                             code = scanned.code,
                             format = scanned.format,
                             colorArgb = color.toLong(),
@@ -317,12 +327,13 @@ private fun App(lifecycleOwner: LifecycleOwner, activity: MainActivity, cards: S
             allBelongings = allBelongings,
             isEditing = true,
             onDismiss = { editTarget = null },
-            onSave = { name, color, groups, belonging, cardNumber ->
+            onSave = { name, color, groups, belonging, cardNumber, logoId ->
                 val index = cards.indexOfFirst { it.id == card.id }
                 if (index >= 0) {
                     cards[index] = cards[index].copy(
                         name = name,
                         cardNumber = cardNumber,
+                        logoId = logoId,
                         colorArgb = color.toLong(),
                         groups = groups,
                         belonging = belonging,

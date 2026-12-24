@@ -6,6 +6,18 @@ import org.junit.Test
 
 class CardStoreTest {
     @Test
+    fun localLogoIsValidatedAndNeverShared() {
+        val id = "a".repeat(32)
+        fun read(value: String) = CardStore.decodeCards(
+            """[{"name":"A","code":"555","format":"CODE_128","logoId":"$value","colorArgb":1}]"""
+        ) { error("Не удалось прочитать карту") }.single()
+        val card = read(id)
+        assertEquals(id, card.logoId)
+        assertEquals(null, read("../file").logoId)
+        assertEquals(null, CardExport.fromLink(CardExport.deeplink(card))!!.single().logoId)
+    }
+
+    @Test
     fun storedNumberIsIndependentOfScannedCode() {
         val json = """[{"name":"A","code":"555","format":"CODE_128","cardNumber":"001-23","colorArgb":1}]"""
         val card = CardStore.decodeCards(json) { error("Не удалось прочитать карту") }.single()

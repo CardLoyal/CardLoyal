@@ -30,6 +30,8 @@ data class LoyaltyCard(
     val qr: QrInfo? = null,
     /** Номер с пластика для ручного ввода на кассе. Кодируется только [code]. */
     val cardNumber: String = "",
+    /** Локальный идентификатор миниатюры, не передаётся при обмене картой. */
+    val logoId: String? = null,
 ) {
     val displayValue: String get() = cardNumber.ifBlank { code }
     val displayLabel: String get() = if (cardNumber.isBlank()) codeLabel(format) else "Номер карты"

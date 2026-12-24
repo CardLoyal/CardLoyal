@@ -114,11 +114,13 @@ fun CardEditorScreen(
     allGroups: List<String>,
     allBelongings: List<String>,
     onDismiss: () -> Unit,
-    onSave: (name: String, colorArgb: Int, groups: List<String>, belonging: String, cardNumber: String) -> Unit,
+    onSave: (name: String, colorArgb: Int, groups: List<String>, belonging: String, cardNumber: String, logoId: String?) -> Unit,
     isEditing: Boolean = false,
     onDelete: (() -> Unit)? = null,
 ) {
     var name by rememberSaveable { mutableStateOf(existing?.name ?: "") }
+    var logoId by rememberSaveable { mutableStateOf(existing?.logoId) }
+    var logoBusy by remember { mutableStateOf(false) }
     var nameWasFocused by rememberSaveable { mutableStateOf(false) }
     var nameFocused by remember { mutableStateOf(false) }
     val nameError = nameWasFocused && !nameFocused && name.isBlank()
@@ -178,6 +180,7 @@ fun CardEditorScreen(
             groupChipState.chips.map { it.text }.sorted(),
             belonging.trim(),
             cardNumber.trim(),
+            logoId,
         )
     }
 
@@ -187,6 +190,7 @@ fun CardEditorScreen(
         true
     } else {
         name.trim() != existing.name ||
+                logoId != existing.logoId ||
                 cardNumber.trim() != existing.cardNumber ||
                 selectedColor != existing.colorArgb.toInt() ||
                 selectedGroups.sorted() != existing.groups.sorted() ||
@@ -255,7 +259,7 @@ fun CardEditorScreen(
                         closeInput()
                         saveCard()
                     },
-                    enabled = name.isNotBlank(),
+                    enabled = name.isNotBlank() && !logoBusy,
                     modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 12.dp).heightIn(min = 52.dp),
                 ) {
@@ -287,7 +291,7 @@ fun CardEditorScreen(
                     )
                     Spacer(Modifier.height(12.dp))
                 }
-                CodeSummary(code, format, qr, selectedColor)
+                CodeSummary(code, format, qr, selectedColor, logoId)
                 Spacer(Modifier.height(20.dp))
                 OutlinedTextField(
                     value = name,
@@ -479,6 +483,11 @@ fun CardEditorScreen(
                     if (imeVisible || belongingExpanded || groupMenuExpanded) closeInput() else requestExit()
                 }
                 Spacer(Modifier.height(16.dp))
+                LogoPicker(name, logoId, logoBusy, onBusy = { logoBusy = it }, onChange = {
+                    closeInput()
+                    logoId = it
+                })
+                Spacer(Modifier.height(12.dp))
                 Text(
                     text = "Цвет карточки",
                     style = MaterialTheme.typography.labelLarge,
@@ -550,7 +559,7 @@ fun CardEditorScreen(
 }
 
 @Composable
-private fun CodeSummary(code: String, format: String, qr: QrInfo?, color: Int) {
+private fun CodeSummary(code: String, format: String, qr: QrInfo?, color: Int, logoId: String?) {
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = Color(color),
@@ -562,11 +571,13 @@ private fun CodeSummary(code: String, format: String, qr: QrInfo?, color: Int) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Icon(
-                if (CodeRenderer.isQr(format)) Icons.Filled.QrCode else Icons.Filled.ConfirmationNumber,
-                contentDescription = null,
-                modifier = Modifier.size(36.dp),
-            )
+            CardLogo(logoId, 44.dp) {
+                Icon(
+                    if (CodeRenderer.isQr(format)) Icons.Filled.QrCode else Icons.Filled.ConfirmationNumber,
+                    contentDescription = null,
+                    modifier = Modifier.size(36.dp),
+                )
+            }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(codeLabel(format), style = MaterialTheme.typography.labelLarge)
                 Text(
