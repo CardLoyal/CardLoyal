@@ -63,6 +63,30 @@ class QrAnalyzerTest {
     }
 
     @Test
+    fun onlyThreeFindersChangeWhenRenderingStoredQr() {
+        val text = "sample.example"
+        val info = QrInfo(2, "M", 0, "BYTE")
+        val expected = renderedModules(text, info)
+        // Отличие от штатного энкодера за пределами маркеров должно сохраниться.
+        expected.flip(12, 12)
+        val styled = expected.clone()
+        val circle = listOf("0011100", "0100010", "1011101", "1011101", "1011101", "0100010", "0011100")
+        val far = styled.width - 7
+        for ((left, top) in listOf(0 to 0, far to 0, 0 to far)) {
+            for (y in 0..6) for (x in 0..6) {
+                if (circle[y][x] == '1') styled.set(left + x, top + y)
+                else styled.unset(left + x, top + y)
+            }
+        }
+        styled.set(far + 1, 3)
+        val stored = info.copy(matrix = QrAnalyzer.packMatrix(styled))
+        val actual = renderedModules(text, stored)
+        assertEquals(expected, actual)
+        assertEquals(text, Decoder().decode(actual))
+        assertEquals(styled, QrAnalyzer.unpackMatrix(stored.matrix!!))
+    }
+
+    @Test
     fun cyrillicSurvivesRenderingAndAnalysis() {
         val text = "Карта 123"
         val info = QrInfo(3, "M", 4, "BYTE")

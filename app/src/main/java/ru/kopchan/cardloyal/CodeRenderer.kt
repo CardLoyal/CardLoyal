@@ -70,12 +70,11 @@ object CodeRenderer {
     }
 
     /**
-     * QR ровно таким, каким он был в оригинале. Если при сканировании
-     * сохранилась матрица (правки, проприетарный код) — рисуем прямо из неё,
-     * иначе пересоздаём штатным энкодером с той же версией, ECC и маской.
+     * В сохранённой матрице меняем только три поисковых маркера при показе.
+     * Если матрицы нет, пересоздаём QR с той же версией, ECC и маской.
      */
     private fun renderQr(code: String, qr: QrInfo, options: Map<EncodeHintType, Any>): BitMatrix? {
-        QrAnalyzer.verifiedMatrix(qr, code)?.let { return withQuietZone(it) }
+        QrAnalyzer.verifiedMatrix(qr, code)?.let { return withQuietZone(withSquareFinders(it)) }
         val ecLevel = runCatching { ErrorCorrectionLevel.valueOf(qr.ecLevel) }.getOrNull()
             ?: return null
         return try {
@@ -88,6 +87,25 @@ object CodeRenderer {
         } catch (e: Exception) {
             null
         }
+    }
+
+    // Стилизованные круги после дискретизации могут не распознаваться.
+    // Границы 7×7 не включают разделители, формат и данные. Нижний правый
+    // угол не трогаем: там может быть выравнивающий узор.
+    private fun withSquareFinders(source: BitMatrix): BitMatrix {
+        val result = source.clone()
+        fun draw(left: Int, top: Int) {
+            for (y in 0..6) for (x in 0..6) {
+                val border = x == 0 || x == 6 || y == 0 || y == 6
+                val center = x in 2..4 && y in 2..4
+                if (border || center) result.set(left + x, top + y)
+                else result.unset(left + x, top + y)
+            }
+        }
+        draw(0, 0)
+        draw(source.width - 7, 0)
+        draw(0, source.height - 7)
+        return result
     }
 
     /** Матрица модулей → картинка [QR_SIZE] px с тихой зоной в 1 модуль. */
