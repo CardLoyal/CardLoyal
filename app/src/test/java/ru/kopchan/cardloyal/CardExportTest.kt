@@ -10,6 +10,27 @@ import org.junit.Test
 /** Экспорт/импорт карт: JSON, ссылка-приглашение, разбор ссылок. */
 class CardExportTest {
 
+    @Test
+    fun importPreservesRawValuesAndSkipsExactDuplicates() {
+        val json = """[{"code":" 123 "},{"code":"123"},{"code":" 123 "},{"code":null}]"""
+        val cards = CardExport.fromStream(json.byteInputStream())
+        assertEquals(listOf(" 123 ", "123"), cards.map { it.code })
+        assertEquals(cards.map { it.code }, CardExport.fromLink(CardExport.deeplink(cards))!!.map { it.code })
+    }
+
+    @Test
+    fun incompleteAndOversizedLinksAreRejected() {
+        val payload = CardExport.encodePayload("abc")
+        assertNull(CardExport.decodePayload(payload.dropLast(2)))
+        assertNull(CardExport.decodePayload(CardExport.encodePayload("a".repeat(CardExport.MAX_IMPORT_BYTES + 1))))
+        assertFalse(CardExport.isOurLink("https://cardloyal.github.io.example.com/import?d=abc"))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun fileLimitIsCheckedBeforeParsing() {
+        CardExport.fromStream(ByteArray(CardExport.MAX_IMPORT_BYTES + 1).inputStream())
+    }
+
     private fun card(
         name: String = "Магнит",
         code: String = "4600123456789",

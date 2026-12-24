@@ -146,7 +146,7 @@ fun ScanScreen(
         val result = runCatching {
             withContext(Dispatchers.IO) {
                 context.contentResolver.openInputStream(uri)?.use { stream ->
-                    CardExport.fromJson(stream.readBytes().toString(Charsets.UTF_8))
+                    CardExport.fromStream(stream)
                 } ?: throw IllegalArgumentException("Не удалось открыть файл")
             }
         }

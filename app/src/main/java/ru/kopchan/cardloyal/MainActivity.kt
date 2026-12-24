@@ -22,6 +22,8 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.LifecycleOwner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
 
@@ -142,7 +144,7 @@ private fun App(lifecycleOwner: LifecycleOwner, activity: MainActivity) {
     val incomingLink = activity.importLink.value
     LaunchedEffect(incomingLink) {
         val url = incomingLink ?: return@LaunchedEffect
-        val imported = CardExport.fromLink(url)
+        val imported = withContext(Dispatchers.Default) { CardExport.fromLink(url) }
         activity.importLink.value = null
         if (imported.isNullOrEmpty()) {
             Toast.makeText(context, "Не удалось прочитать ссылку", Toast.LENGTH_SHORT).show()
