@@ -67,6 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -118,6 +119,9 @@ fun CardEditorScreen(
     onDelete: (() -> Unit)? = null,
 ) {
     var name by rememberSaveable { mutableStateOf(existing?.name ?: "") }
+    var nameWasFocused by rememberSaveable { mutableStateOf(false) }
+    var nameFocused by remember { mutableStateOf(false) }
+    val nameError = nameWasFocused && !nameFocused && name.isBlank()
     var cardNumber by rememberSaveable { mutableStateOf(existing?.cardNumber.orEmpty()) }
     var selectedColor by rememberSaveable {
         mutableStateOf(existing?.colorArgb?.toInt() ?: CardPalette.random())
@@ -288,22 +292,27 @@ fun CardEditorScreen(
                     value = name,
                     onValueChange = { if (it.length <= 40) name = it },
                     label = { Text("Название") },
+                    isError = nameError,
+                    supportingText = if (nameError) {
+                        { Text("Введите название карты") }
+                    } else null,
                     placeholder = { Text("Например: Магнит, Лента") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     keyboardActions = KeyboardActions(
-                        onNext = {
-                            if (name.isNotBlank()) numberFocusRequester.requestFocus()
-                        },
+                        onNext = { numberFocusRequester.requestFocus() },
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .onFocusChanged {
+                            nameFocused = it.isFocused
+                            if (it.isFocused) nameWasFocused = true
+                        }
                         // Аппаратный Enter — тоже переход к номеру (IME Next
                         // срабатывает только с виртуальной клавиатуры).
                         .onPreviewKeyEvent {
                             if (it.type == KeyEventType.KeyDown &&
-                                (it.key == Key.Enter || it.key == Key.NumPadEnter) &&
-                                name.isNotBlank()
+                                (it.key == Key.Enter || it.key == Key.NumPadEnter)
                             ) {
                                 numberFocusRequester.requestFocus()
                                 true
